@@ -6,7 +6,7 @@ ARG BUILD_DATE=unknown
 
 FROM composer:2 AS composer
 
-FROM dunglas/frankenphp:1-php8.4-alpine AS base
+FROM dunglas/frankenphp:1-php8.5-alpine AS base
 
 WORKDIR /app
 

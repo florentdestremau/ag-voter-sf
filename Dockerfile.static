@@ -9,7 +9,7 @@ ARG APP_VERSION=unknown
 FROM composer:2 AS composer
 
 # ─── App build (prod-ready Symfony tree) ───────────────────────────────────────
-FROM dunglas/frankenphp:1-php8.4-alpine AS app-builder
+FROM dunglas/frankenphp:1-php8.5-alpine AS app-builder
 
 WORKDIR /app
 
@@ -51,6 +51,7 @@ COPY --from=app-builder /app ./dist/app
 
 ENV PHP_EXTENSIONS="ctype,iconv,intl,opcache,pdo,pdo_sqlite,session,tokenizer,filter,mbstring,dom,xml,simplexml,fileinfo,sodium"
 ENV EMBED=dist/app
+ENV PHP_VERSION="8.5"
 
 RUN ./build-static.sh
 

@@ -18,7 +18,7 @@ class QuestionNewController extends AbstractController
     public function __invoke(Request $request, Session $session, EntityManagerInterface $entityManager): Response
     {
         if ($session->isClosed()) {
-            $this->addFlash('error', 'Impossible d\'ajouter une question à une session fermée.');
+            $this->addFlash('error', "Impossible d'ajouter une question à une session fermée.");
 
             return $this->redirectToRoute('admin_session_show', ['id' => $session->getId()]);
         }
