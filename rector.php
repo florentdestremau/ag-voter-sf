@@ -27,4 +27,5 @@ return RectorConfig::configure()
     ->withSkip([
         // PHP CS Fixer (@Symfony:risky) removes strict_types declarations
         Rector\TypeDeclaration\Rector\StmtsAwareInterface\SafeDeclareStrictTypesRector::class,
+        Rector\PHPUnit\CodeQuality\Rector\StmtsAwareInterface\DeclareStrictTypesTestsRector::class,
     ]);
