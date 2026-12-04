@@ -35,7 +35,7 @@ class VoteController extends AbstractController
                     $byChoice[(int) $rawResult['choice_id']] = (int) $rawResult['count'];
                 }
 
-                $closedResults[$question->getId()] = [
+                $closedResults[(int) $question->getId()] = [
                     'question' => $question,
                     'byChoice' => $byChoice,
                     'total' => $totalVotes,

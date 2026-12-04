@@ -40,7 +40,7 @@ class StatusFrameController extends AbstractController
                     $freeTexts[(int) $row['choice_id']][] = $row['free_text'];
                 }
 
-                $closedResults[$question->getId()] = [
+                $closedResults[(int) $question->getId()] = [
                     'question' => $question,
                     'byChoice' => $byChoice,
                     'freeTexts' => $freeTexts,
