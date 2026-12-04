@@ -13,7 +13,7 @@ L'admin crée des sessions et des questions, les participants rejoignent via un 
 
 ## Prérequis
 
-- PHP 8.4+
+- PHP 8.5+
 - Composer
 - Extension `pdo_sqlite`
 
