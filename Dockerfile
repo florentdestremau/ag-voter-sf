@@ -68,4 +68,9 @@ ENTRYPOINT ["/app/frankenphp/docker-entrypoint.sh"]
 
 EXPOSE 80
 
+# L'admin Caddy est désactivé (admin off) : on vérifie l'endpoint applicatif /up,
+# comme le fait le proxy Once. Remplace le healthcheck hérité de l'image de base (:2019/metrics).
+HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
+    CMD curl -fsS http://localhost/up || exit 1
+
 CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]
