@@ -17,7 +17,11 @@ class StatusFrameController extends AbstractController
     {
         $participant = $participantRepository->findByToken($token);
         if (!$participant instanceof Participant) {
-            return new Response('', Response::HTTP_NOT_FOUND);
+            return $this->render('participant/_removed_frame.html.twig', ['session' => null], new Response('', Response::HTTP_OK));
+        }
+
+        if (!$participant->isClaimed()) {
+            return $this->render('participant/_removed_frame.html.twig', ['session' => $participant->getSession()], new Response('', Response::HTTP_OK));
         }
 
         $session = $participant->getSession();

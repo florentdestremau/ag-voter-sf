@@ -26,6 +26,9 @@ class MercureDoctrineListener
     /** @var array<int, true> */
     private array $reloadSessions = [];
 
+    /** @var array<int, true> Participants dont les autres onglets/appareils doivent se rafraîchir (ex. après un vote). */
+    private array $participantEvents = [];
+
     public function __construct(
         private readonly SessionMercurePublisher $sessionMercurePublisher,
         private readonly ?LoggerInterface $logger = null,
@@ -37,6 +40,7 @@ class MercureDoctrineListener
         $this->participantsSessions = [];
         $this->votesSessions = [];
         $this->reloadSessions = [];
+        $this->participantEvents = [];
 
         $unitOfWork = $onFlushEventArgs->getObjectManager()->getUnitOfWork();
 
@@ -73,7 +77,14 @@ class MercureDoctrineListener
 
                 $activeQuestion = $session->getActiveQuestion();
                 if ($activeQuestion instanceof Question) {
-                    $this->sessionMercurePublisher->publishVotesFrame($activeQuestion, $session->getParticipants()->count());
+                    $this->sessionMercurePublisher->publishVotesFrame($activeQuestion, $entityManager->getRepository(Participant::class)->count(['session' => $session]));
+                }
+            }
+
+            foreach (array_keys($this->participantEvents) as $participantId) {
+                $participant = $entityManager->find(Participant::class, $participantId);
+                if ($participant instanceof Participant) {
+                    $this->sessionMercurePublisher->publishParticipantEvent($participant);
                 }
             }
 
@@ -89,6 +100,7 @@ class MercureDoctrineListener
             $this->participantsSessions = [];
             $this->votesSessions = [];
             $this->reloadSessions = [];
+            $this->participantEvents = [];
         }
     }
 
@@ -98,6 +110,9 @@ class MercureDoctrineListener
             $sessionId = $entity->getSession()->getId();
             if (null !== $sessionId) {
                 $this->participantsSessions[$sessionId] = true;
+                // Le total de votants attendus change, et les listes de noms / écrans des participants aussi.
+                $this->votesSessions[$sessionId] = true;
+                $this->reloadSessions[$sessionId] = true;
             }
         }
 
@@ -105,6 +120,11 @@ class MercureDoctrineListener
             $sessionId = $entity->getQuestion()->getSession()->getId();
             if (null !== $sessionId) {
                 $this->votesSessions[$sessionId] = true;
+            }
+
+            $participantId = $entity->getParticipant()->getId();
+            if (null !== $participantId) {
+                $this->participantEvents[$participantId] = true;
             }
         }
 

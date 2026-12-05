@@ -1,0 +1,28 @@
+<turbo-frame id="join-list" target="_top">
+    {% if participants is empty %}
+        <div class="alert alert-info text-center mb-0">
+            Aucun participant n'a encore été ajouté à cette session. Prévenez l'organisateur.
+        </div>
+    {% else %}
+        <ul class="list-group mt-3">
+            {% for participant in participants %}
+                <li class="list-group-item p-0" data-participant="{{ participant.name }}" data-claimed="{{ participant.isClaimed ? 'true' : 'false' }}">
+                    {% if participant.isClaimed %}
+                        <div class="d-flex justify-content-between align-items-center px-3 py-2 text-muted">
+                            <span><i class="bi bi-person-check"></i> {{ participant.name }}</span>
+                            <small>déjà connecté</small>
+                        </div>
+                    {% else %}
+                        <form method="post" action="{{ path('session_join', {token: session.token}) }}"
+                              onsubmit="return confirm('Vous êtes bien {{ participant.name|e('js') }} ?')">
+                            <input type="hidden" name="participant" value="{{ participant.id }}">
+                            <button type="submit" class="btn btn-link text-decoration-none text-body w-100 text-start px-3 py-2">
+                                <i class="bi bi-person"></i> {{ participant.name }}
+                            </button>
+                        </form>
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+</turbo-frame>

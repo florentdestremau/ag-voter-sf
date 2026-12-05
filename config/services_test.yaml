@@ -1,0 +1,5 @@
+services:
+    # Hub Mercure enregistreur : permet de tester ce qui est publié en temps réel (tests/Functional/RealtimeContractTest.php)
+    App\Tests\Support\RecordingHub:
+        decorates: mercure.hub.default
+        arguments: ['@.inner']

@@ -28,6 +28,10 @@ class Participant
     #[ORM\Column]
     private \DateTimeImmutable $joinedAt;
 
+    /** Date à laquelle une personne s'est désignée comme étant ce participant (null = nom encore libre). */
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $claimedAt = null;
+
     /** @var Collection<int, Vote> */
     #[ORM\OneToMany(targetEntity: Vote::class, mappedBy: 'participant', cascade: ['remove'])]
     private Collection $votes;
@@ -76,6 +80,30 @@ class Participant
     public function getJoinedAt(): \DateTimeImmutable
     {
         return $this->joinedAt;
+    }
+
+    public function getClaimedAt(): ?\DateTimeImmutable
+    {
+        return $this->claimedAt;
+    }
+
+    public function isClaimed(): bool
+    {
+        return $this->claimedAt instanceof \DateTimeImmutable;
+    }
+
+    public function claim(): static
+    {
+        $this->claimedAt = new \DateTimeImmutable();
+
+        return $this;
+    }
+
+    public function release(): static
+    {
+        $this->claimedAt = null;
+
+        return $this;
     }
 
     /** @return Collection<int, Vote> */

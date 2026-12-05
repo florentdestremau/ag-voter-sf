@@ -10,7 +10,7 @@
             <div class="d-flex align-items-center gap-2">
                 <span class="text-muted small"><i class="bi bi-person"></i> {{ participant.name }}</span>
                 <form method="post" action="{{ path('participant_leave', {token: participant.token}) }}"
-                      onsubmit="return confirm('Quitter la session ? Vous devrez vous réinscrire.')">
+                      onsubmit="return confirm('Changer de personne ? Votre nom sera de nouveau disponible pour les autres.')">
                     <button type="submit" class="btn btn-sm btn-outline-danger">
                         <i class="bi bi-box-arrow-right"></i> Quitter
                     </button>
@@ -23,7 +23,7 @@
             id="vote-status"
             src="{{ path('participant_status_frame', {token: participant.token}) }}"
             data-controller="mercure-reload"
-            data-mercure-reload-url-value="{{ mercure('session/' ~ session.id ~ '/participant-events') }}">
+            data-mercure-reload-url-value="{{ mercure(['session/' ~ session.id ~ '/participant-events', 'participant/' ~ participant.id ~ '/events']) }}">
             {{ include('participant/_status_frame.html.twig') }}
         </turbo-frame>
     </div>

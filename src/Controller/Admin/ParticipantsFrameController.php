@@ -12,6 +12,6 @@ class ParticipantsFrameController extends AbstractController
     #[Route('/admin/sessions/{id}/participants-frame', name: 'admin_participants_frame')]
     public function __invoke(Session $session): Response
     {
-        return $this->render('admin/_participants_frame.html.twig', ['session' => $session]);
+        return $this->render('admin/_participants_frame.html.twig', ['session' => $session, 'participants' => $session->getParticipants()]);
     }
 }

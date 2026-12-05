@@ -92,50 +92,108 @@ final class ParticipantTest extends WebTestCase
         $this->assertSelectorTextContains('h2', 'Session join');
     }
 
-    public function testJoinWithValidName(): void
+    public function testJoinByPickingNameClaimsItAndRedirects(): void
     {
         $kernelBrowser = self::createClient();
         $em = $this->em();
 
         $session = new Session();
         $session->setName('Session join valid');
-
+        $participant = new Participant();
+        $participant->setName('Jean Dupont');
+        $participant->setSession($session);
         $em->persist($session);
+        $em->persist($participant);
         $em->flush();
 
-        $id = $session->getId();
         $token = $session->getToken();
+        $pid = $participant->getId();
+        $pToken = $participant->getToken();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, '/s/'.$token, ['name' => 'Jean Dupont']);
-        $this->assertResponseRedirects();
-        $kernelBrowser->followRedirect();
+        $kernelBrowser->request(Request::METHOD_GET, '/s/'.$token);
+        $this->assertSelectorTextContains('body', 'Jean Dupont');
 
-        $fresh = $em->find(Session::class, $id);
-        $this->assertInstanceOf(Session::class, $fresh);
-        $this->assertCount(1, $fresh->getParticipants());
-        $firstParticipant = $fresh->getParticipants()->first();
-        $this->assertInstanceOf(Participant::class, $firstParticipant);
-        $this->assertSame('Jean Dupont', $firstParticipant->getName());
+        $kernelBrowser->request(Request::METHOD_POST, '/s/'.$token, ['participant' => $pid]);
+        $this->assertResponseRedirects('/p/'.$pToken);
+
+        $fresh = $em->find(Participant::class, $pid);
+        $this->assertInstanceOf(Participant::class, $fresh);
+        $this->assertTrue($fresh->isClaimed());
+
+        // Retour sur le lien de partage depuis le même appareil : redirection automatique, sans reprendre de nom.
+        $kernelBrowser->request(Request::METHOD_GET, '/s/'.$token);
+        $this->assertResponseRedirects('/p/'.$pToken);
     }
 
-    public function testJoinWithTooShortName(): void
+    public function testCannotClaimAnAlreadyClaimedName(): void
+    {
+        $kernelBrowser = self::createClient();
+        $em = $this->em();
+
+        $session = new Session();
+        $session->setName('Session nom pris');
+        $participant = new Participant();
+        $participant->setName('Marie Curie');
+        $participant->setSession($session);
+        $participant->claim();
+        $em->persist($session);
+        $em->persist($participant);
+        $em->flush();
+
+        $token = $session->getToken();
+        $pid = $participant->getId();
+        $em->clear();
+
+        $kernelBrowser->request(Request::METHOD_POST, '/s/'.$token, ['participant' => $pid]);
+        $this->assertResponseStatusCodeSame(422);
+        $this->assertSelectorTextContains('.alert-danger', 'Marie Curie');
+    }
+
+    public function testCannotClaimParticipantOfAnotherSession(): void
+    {
+        $kernelBrowser = self::createClient();
+        $em = $this->em();
+
+        $sessionA = new Session();
+        $sessionA->setName('Session A');
+        $sessionB = new Session();
+        $sessionB->setName('Session B');
+        $participant = new Participant();
+        $participant->setName('Autre Session');
+        $participant->setSession($sessionB);
+        $em->persist($sessionA);
+        $em->persist($sessionB);
+        $em->persist($participant);
+        $em->flush();
+
+        $tokenA = $sessionA->getToken();
+        $pid = $participant->getId();
+        $em->clear();
+
+        $kernelBrowser->request(Request::METHOD_POST, '/s/'.$tokenA, ['participant' => $pid]);
+        $this->assertSelectorExists('.alert-danger');
+        $fresh = $em->find(Participant::class, $pid);
+        $this->assertInstanceOf(Participant::class, $fresh);
+        $this->assertFalse($fresh->isClaimed());
+    }
+
+    public function testJoinWithoutChoosingShowsError(): void
     {
         $kernelBrowser = self::createClient();
         $em = $this->em();
 
         $session = new Session();
         $session->setName('Session short name');
-
         $em->persist($session);
         $em->flush();
 
         $token = $session->getToken();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, '/s/'.$token, ['name' => 'A']);
-        $this->assertResponseIsSuccessful();
-        $this->assertSelectorTextContains('body', 'entre 2 et 100');
+        $kernelBrowser->request(Request::METHOD_POST, '/s/'.$token, ['participant' => '']);
+        $this->assertResponseStatusCodeSame(422);
+        $this->assertSelectorTextContains('.alert-danger', 'dans la liste');
     }
 
     public function testJoinClosedSessionShowsClosedPage(): void
@@ -402,6 +460,7 @@ final class ParticipantTest extends WebTestCase
         $participant = new Participant();
         $participant->setName('Partant');
         $participant->setSession($session);
+        $participant->claim();
 
         $em->persist($participant);
         $em->flush();
@@ -414,7 +473,10 @@ final class ParticipantTest extends WebTestCase
         $kernelBrowser->request(Request::METHOD_POST, '/p/'.$pToken.'/leave');
         $this->assertResponseRedirects('/s/'.$sessionToken);
 
-        $this->assertNotInstanceOf(Participant::class, $em->find(Participant::class, $pid));
+        // Le participant reste dans la liste, seul son nom est libéré.
+        $fresh = $em->find(Participant::class, $pid);
+        $this->assertInstanceOf(Participant::class, $fresh);
+        $this->assertFalse($fresh->isClaimed());
     }
 
     // -------------------------------------------------------------------------

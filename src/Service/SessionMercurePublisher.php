@@ -2,8 +2,10 @@
 
 namespace App\Service;
 
+use App\Entity\Participant;
 use App\Entity\Question;
 use App\Entity\Session;
+use App\Repository\ParticipantRepository;
 use App\Repository\VoteRepository;
 use Symfony\Component\Mercure\HubInterface;
 use Symfony\Component\Mercure\Update;
@@ -15,12 +17,17 @@ class SessionMercurePublisher
         private readonly HubInterface $hub,
         private readonly Environment $twigEnvironment,
         private readonly VoteRepository $voteRepository,
+        private readonly ParticipantRepository $participantRepository,
     ) {
     }
 
     public function publishParticipantsFrame(Session $session): void
     {
-        $html = $this->twigEnvironment->render('admin/_participants_frame.html.twig', ['session' => $session]);
+        $html = $this->twigEnvironment->render('admin/_participants_frame.html.twig', [
+            'session' => $session,
+            // Requête fraîche : la collection $session->participants peut être périmée dans la requête courante.
+            'participants' => $this->participantRepository->findBy(['session' => $session], ['id' => 'ASC']),
+        ]);
         $this->publishStream(\sprintf('session/%s/participants', $session->getId()), 'participants-frame', $html);
     }
 
@@ -53,6 +60,20 @@ class SessionMercurePublisher
 
         $this->hub->publish(new Update(
             \sprintf('session/%s/participant-events', $session->getId()),
+            $payload,
+        ));
+    }
+
+    /** Demande aux pages ouvertes par ce participant (autres onglets, autres appareils) de se rafraîchir. */
+    public function publishParticipantEvent(Participant $participant): void
+    {
+        $payload = json_encode(['type' => 'reload']);
+        if (false === $payload) {
+            return;
+        }
+
+        $this->hub->publish(new Update(
+            \sprintf('participant/%s/events', $participant->getId()),
             $payload,
         ));
     }

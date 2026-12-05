@@ -378,4 +378,60 @@ final class AdminSessionTest extends WebTestCase
         $input = $crawler->filter('input[value*="/p/'.$pToken.'"]');
         $this->assertCount(1, $input);
     }
+
+    public function testBulkAddParticipantsIgnoresDuplicatesAndBlankLines(): void
+    {
+        $kernelBrowser = $this->getAdminClient();
+        $em = $this->em();
+
+        $session = new Session();
+        $session->setName('Session ajout en masse');
+        $existing = new Participant();
+        $existing->setName('Alice Martin');
+        $existing->setSession($session);
+        $em->persist($session);
+        $em->persist($existing);
+        $em->flush();
+        $id = $session->getId();
+        $em->clear();
+
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/add-participant', $id), [
+            'names' => "Alice Martin\n\n  Bob Durand  \nalice martin\nC\nClara Petit\r\n",
+        ]);
+        $this->assertResponseRedirects();
+        $em->clear();
+
+        $names = array_map(
+            static fn (Participant $p): string => $p->getName(),
+            $em->find(Session::class, $id)?->getParticipants()->toArray() ?? [],
+        );
+        sort($names);
+        $this->assertSame(['Alice Martin', 'Bob Durand', 'Clara Petit'], $names);
+    }
+
+    public function testReleaseParticipantFreesTheName(): void
+    {
+        $kernelBrowser = $this->getAdminClient();
+        $em = $this->em();
+
+        $session = new Session();
+        $session->setName('Session libération');
+        $participant = new Participant();
+        $participant->setName('Pris Par Erreur');
+        $participant->setSession($session);
+        $participant->claim();
+        $em->persist($session);
+        $em->persist($participant);
+        $em->flush();
+        $id = $session->getId();
+        $pid = $participant->getId();
+        $em->clear();
+
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/release-participant/%s', $id, $pid));
+        $this->assertResponseRedirects();
+
+        $fresh = $em->find(Participant::class, $pid);
+        $this->assertInstanceOf(Participant::class, $fresh);
+        $this->assertFalse($fresh->isClaimed());
+    }
 }
