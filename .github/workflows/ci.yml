@@ -2,7 +2,10 @@ name: CI
 
 on:
   push:
+    # master est testé via docker.yml (job `ci`), qui conditionne le déploiement
+    branches-ignore: [master]
   pull_request:
+  workflow_call:
 
 jobs:
   lint:

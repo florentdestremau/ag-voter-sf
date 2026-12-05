@@ -12,6 +12,11 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  ci:
+    # Sur master, la CI est appelée ici pour pouvoir conditionner le déploiement.
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
   build-and-push:
     runs-on: ubuntu-latest
     permissions:
@@ -62,3 +67,28 @@ jobs:
           build-args: |
             APP_VERSION=${{ steps.build-info.outputs.short-sha }}
             BUILD_DATE=${{ steps.build-info.outputs.build-date }}
+
+  deploy:
+    name: Deploy to Once
+    # Uniquement sur push master, une fois la CI ET le build verts.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [ci, build-and-push]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy image sha-${{ github.sha }}
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # La clé est restreinte côté serveur à une commande forcée : seul le tag est transmis.
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" "sha-$(echo "$GITHUB_SHA" | cut -c1-7)"
