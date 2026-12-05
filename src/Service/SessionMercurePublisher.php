@@ -3,84 +3,49 @@
 namespace App\Service;
 
 use App\Entity\Participant;
-use App\Entity\Question;
 use App\Entity\Session;
-use App\Repository\ParticipantRepository;
-use App\Repository\VoteRepository;
 use Symfony\Component\Mercure\HubInterface;
 use Symfony\Component\Mercure\Update;
-use Twig\Environment;
 
+/**
+ * Publie uniquement des signaux « recharge-toi » sur Mercure, jamais de contenu.
+ *
+ * Le hub Mercure est lisible anonymement : tout ce qui y transite est public. Les données (noms, liens
+ * personnels, décomptes de votes) sont donc rechargées par chaque navigateur depuis une route applicative
+ * (protégée par l'authentification admin ou par le token du participant).
+ */
 class SessionMercurePublisher
 {
-    public function __construct(
-        private readonly HubInterface $hub,
-        private readonly Environment $twigEnvironment,
-        private readonly VoteRepository $voteRepository,
-        private readonly ParticipantRepository $participantRepository,
-    ) {
-    }
-
-    public function publishParticipantsFrame(Session $session): void
+    public function __construct(private readonly HubInterface $hub)
     {
-        $html = $this->twigEnvironment->render('admin/_participants_frame.html.twig', [
-            'session' => $session,
-            // Requête fraîche : la collection $session->participants peut être périmée dans la requête courante.
-            'participants' => $this->participantRepository->findBy(['session' => $session], ['id' => 'ASC']),
-        ]);
-        $this->publishStream(\sprintf('session/%s/participants', $session->getId()), 'participants-frame', $html);
     }
 
-    public function publishVotesFrame(Question $question, int $totalParticipants): void
+    /** Sujet écouté par la page admin d'une session (non devinable : basé sur le token de la session). */
+    public static function adminTopic(Session $session): string
     {
-        $rawResults = $this->voteRepository->getResultsForQuestion($question);
-        $byChoice = [];
-        foreach ($rawResults as $rawResult) {
-            $byChoice[(int) $rawResult['choice_id']] = (int) $rawResult['count'];
-        }
-
-        $html = $this->twigEnvironment->render('admin/_votes_frame.html.twig', [
-            'question' => $question,
-            'totalParticipants' => $totalParticipants,
-            'byChoice' => $byChoice,
-        ]);
-        $this->publishStream(
-            \sprintf('session/%s/votes', $question->getSession()->getId()),
-            'votes-frame-'.$question->getId(),
-            $html,
-        );
+        return \sprintf('session/%s/admin-events', $session->getToken());
     }
 
+    /** Les blocs « participants » et « votes » de la page admin doivent se recharger. */
+    public function publishAdminReload(Session $session): void
+    {
+        $this->publishReload(self::adminTopic($session));
+    }
+
+    /** Les pages des membres (écran de vote, choix du nom) doivent se recharger. */
     public function publishParticipantReload(Session $session): void
     {
-        $payload = json_encode(['type' => 'reload']);
-        if (false === $payload) {
-            return;
-        }
-
-        $this->hub->publish(new Update(
-            \sprintf('session/%s/participant-events', $session->getId()),
-            $payload,
-        ));
+        $this->publishReload(\sprintf('session/%s/participant-events', $session->getId()));
     }
 
-    /** Demande aux pages ouvertes par ce participant (autres onglets, autres appareils) de se rafraîchir. */
+    /** Les pages ouvertes par ce participant (autres onglets, autres appareils) doivent se recharger. */
     public function publishParticipantEvent(Participant $participant): void
     {
-        $payload = json_encode(['type' => 'reload']);
-        if (false === $payload) {
-            return;
-        }
-
-        $this->hub->publish(new Update(
-            \sprintf('participant/%s/events', $participant->getId()),
-            $payload,
-        ));
+        $this->publishReload(\sprintf('participant/%s/events', $participant->getId()));
     }
 
-    private function publishStream(string $topic, string $target, string $html): void
+    private function publishReload(string $topic): void
     {
-        $stream = \sprintf('<turbo-stream action="replace" target="%s"><template>%s</template></turbo-stream>', $target, $html);
-        $this->hub->publish(new Update($topic, $stream));
+        $this->hub->publish(new Update($topic, '{"type":"reload"}'));
     }
 }

@@ -8,6 +8,7 @@ use App\Entity\Question;
 use App\Entity\Session;
 use App\Entity\Vote;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -19,6 +20,12 @@ final class ParticipantTest extends WebTestCase
         $this->assertInstanceOf(EntityManagerInterface::class, $em);
 
         return $em;
+    }
+
+    /** Confirme le lien personnel sur l'appareil du client (comme le fait la personne en cliquant « Oui, c'est moi »). */
+    private function confirm(KernelBrowser $kernelBrowser, string $participantToken): void
+    {
+        $kernelBrowser->request(Request::METHOD_POST, '/p/'.$participantToken.'/confirm');
     }
 
     /**
@@ -247,6 +254,7 @@ final class ParticipantTest extends WebTestCase
         $pToken = $participant->getToken();
         $em->clear();
 
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_GET, '/p/'.$pToken);
         $this->assertResponseIsSuccessful();
         $this->assertSelectorTextContains('body', 'attente');
@@ -257,6 +265,7 @@ final class ParticipantTest extends WebTestCase
         $kernelBrowser = self::createClient();
         [, $pToken] = $this->setupActiveVotingSession();
 
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_GET, '/p/'.$pToken);
         $this->assertResponseIsSuccessful();
         $this->assertSelectorTextContains('body', 'Approuvez-vous ?');
@@ -288,6 +297,7 @@ final class ParticipantTest extends WebTestCase
         $em->flush();
         $em->clear();
 
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_GET, '/p/'.$pToken);
         $this->assertResponseIsSuccessful();
         $this->assertSelectorTextContains('body', 'déjà voté');
@@ -333,6 +343,7 @@ final class ParticipantTest extends WebTestCase
         $pToken = $participant->getToken();
         $em->clear();
 
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_GET, '/p/'.$pToken);
         $this->assertResponseIsSuccessful();
         $this->assertSelectorTextContains('body', 'Question avec résultats');
@@ -350,6 +361,7 @@ final class ParticipantTest extends WebTestCase
 
         [, $pToken, $choicePourId, , $questionId] = $this->setupActiveVotingSession();
 
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_POST, '/p/'.$pToken.'/submit-vote', [
             'choice_id' => $choicePourId,
         ]);
@@ -389,6 +401,7 @@ final class ParticipantTest extends WebTestCase
         $em->clear();
 
         // Tentative de second vote via HTTP
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_POST, '/p/'.$pToken.'/submit-vote', [
             'choice_id' => $choiceContreId,
         ]);
@@ -408,6 +421,7 @@ final class ParticipantTest extends WebTestCase
 
         [, $pToken] = $this->setupActiveVotingSession();
 
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_POST, '/p/'.$pToken.'/submit-vote', ['choice_id' => 99999]);
         $this->assertResponseRedirects('/p/'.$pToken);
 
@@ -436,6 +450,7 @@ final class ParticipantTest extends WebTestCase
         $pToken = $participant->getToken();
         $em->clear();
 
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_POST, '/p/'.$pToken.'/submit-vote', ['choice_id' => 1]);
         $this->assertResponseRedirects('/p/'.$pToken);
 
@@ -470,6 +485,7 @@ final class ParticipantTest extends WebTestCase
         $sessionToken = $session->getToken();
         $em->clear();
 
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_POST, '/p/'.$pToken.'/leave');
         $this->assertResponseRedirects('/s/'.$sessionToken);
 
@@ -504,7 +520,110 @@ final class ParticipantTest extends WebTestCase
         $pToken = $participant->getToken();
         $em->clear();
 
+        $this->confirm($kernelBrowser, $pToken);
         $kernelBrowser->request(Request::METHOD_GET, '/p/'.$pToken.'/status');
         $this->assertResponseIsSuccessful();
+    }
+
+    // -------------------------------------------------------------------------
+    // Accès : un lien personnel seul ne donne aucun droit sans confirmation de l'appareil
+    // -------------------------------------------------------------------------
+
+    public function testOpeningAPersonalLinkOnlyAsksForConfirmationAndNeverClaims(): void
+    {
+        $kernelBrowser = self::createClient();
+        [, $pToken] = $this->setupActiveVotingSession();
+
+        $kernelBrowser->request(Request::METHOD_GET, '/p/'.$pToken);
+
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorTextContains('[data-testid="confirm-name"]', 'Votant Test');
+        $this->assertSelectorNotExists('form[action$="/submit-vote"]');
+        $participant = $this->em()->getRepository(Participant::class)->findOneBy(['token' => $pToken]);
+        $this->assertInstanceOf(Participant::class, $participant);
+        $this->assertFalse($participant->isClaimed(), 'Un simple GET (aperçu de lien, antivirus) ne doit jamais prendre le nom.');
+    }
+
+    public function testConfirmingClaimsTheNameAndUnlocksVoting(): void
+    {
+        $kernelBrowser = self::createClient();
+        [, $pToken] = $this->setupActiveVotingSession();
+
+        $this->confirm($kernelBrowser, $pToken);
+        $this->assertResponseRedirects('/p/'.$pToken);
+        $kernelBrowser->followRedirect();
+
+        $this->assertSelectorExists('form[action$="/submit-vote"]');
+        $participant = $this->em()->getRepository(Participant::class)->findOneBy(['token' => $pToken]);
+        $this->assertInstanceOf(Participant::class, $participant);
+        $this->assertTrue($participant->isClaimed());
+    }
+
+    public function testVotingWithoutHavingConfirmedTheLinkIsRejected(): void
+    {
+        $kernelBrowser = self::createClient();
+        [, $pToken, $choicePour] = $this->setupActiveVotingSession();
+
+        // Un tiers qui connaît le lien (fuite, capture d'écran) mais n'a pas confirmé sur son appareil.
+        $kernelBrowser->request(Request::METHOD_POST, '/p/'.$pToken.'/submit-vote', ['choice_id' => $choicePour]);
+
+        $this->assertResponseRedirects('/p/'.$pToken);
+        $participant = $this->em()->getRepository(Participant::class)->findOneBy(['token' => $pToken]);
+        $this->assertInstanceOf(Participant::class, $participant);
+        $this->assertCount(0, $participant->getVotes(), 'Aucun vote ne doit être enregistré.');
+    }
+
+    public function testLeavingWithoutHavingConfirmedTheLinkDoesNotReleaseTheName(): void
+    {
+        $kernelBrowser = self::createClient();
+        $em = $this->em();
+
+        $session = new Session();
+        $session->setName('Session quitter sans lien');
+        $participant = new Participant();
+        $participant->setName('Titulaire');
+        $participant->setSession($session);
+        $participant->claim();
+        $em->persist($session);
+        $em->persist($participant);
+        $em->flush();
+        $pToken = $participant->getToken();
+        $pid = $participant->getId();
+        $em->clear();
+
+        $kernelBrowser->request(Request::METHOD_POST, '/p/'.$pToken.'/leave');
+
+        $this->assertResponseRedirects('/p/'.$pToken);
+        $fresh = $em->find(Participant::class, $pid);
+        $this->assertInstanceOf(Participant::class, $fresh);
+        $this->assertTrue($fresh->isClaimed(), 'Un tiers ne doit pas pouvoir éjecter le titulaire.');
+        $this->assertSame($pToken, $fresh->getToken());
+    }
+
+    public function testTheOwnerCanTakeBackTheirNameOnAnotherDevice(): void
+    {
+        $kernelBrowser = self::createClient();
+        [, $pToken] = $this->setupActiveVotingSession();
+        $this->confirm($kernelBrowser, $pToken);
+
+        // Deuxième appareil : nouveau client, même lien personnel, confirmation explicite.
+        $kernelBrowser->restart();
+        $second = $kernelBrowser;
+        $second->request(Request::METHOD_GET, '/p/'.$pToken);
+        $this->assertSelectorTextContains('body', 'déjà utilisé sur un autre appareil');
+        $second->request(Request::METHOD_POST, '/p/'.$pToken.'/confirm');
+        $this->assertResponseRedirects('/p/'.$pToken);
+    }
+
+    public function testLeavingRevokesThePersonalLink(): void
+    {
+        $kernelBrowser = self::createClient();
+        [, $pToken] = $this->setupActiveVotingSession();
+        $this->confirm($kernelBrowser, $pToken);
+
+        $kernelBrowser->request(Request::METHOD_POST, '/p/'.$pToken.'/leave');
+        $kernelBrowser->request(Request::METHOD_GET, '/p/'.$pToken);
+
+        $this->assertResponseStatusCodeSame(404);
     }
 }

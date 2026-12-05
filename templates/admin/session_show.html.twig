@@ -3,6 +3,7 @@
 {% block title %}{{ session.name }} - Admin{% endblock %}
 
 {% block body %}
+{% set admin_topic = 'session/' ~ session.token ~ '/admin-events' %}
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <a href="{{ path('admin_index') }}" class="text-decoration-none text-muted small">
@@ -65,8 +66,13 @@
                 <h6 class="mb-0"><i class="bi bi-people"></i> Participants</h6>
             </div>
             <div class="card-body p-0">
-                <div {{ turbo_stream_listen('session/' ~ session.id ~ '/participants') }}></div>
-                {{ include('admin/_participants_frame.html.twig', {participants: session.participants}) }}
+                <turbo-frame
+                    id="participants-frame"
+                    src="{{ path('admin_participants_frame', {id: session.id}) }}"
+                    data-controller="mercure-reload"
+                    data-mercure-reload-url-value="{{ mercure(admin_topic) }}">
+                    {{ include('admin/_participants_list.html.twig', {participants: session.participants}) }}
+                </turbo-frame>
             </div>
             {% if not session.isClosed %}
             <div class="card-footer p-2">
@@ -148,8 +154,13 @@
                                 {% set cid = vote.choice.id %}
                                 {% set byChoice = byChoice|merge({(cid): (byChoice[cid] ?? 0) + 1}) %}
                             {% endfor %}
-                            <div {{ turbo_stream_listen('session/' ~ session.id ~ '/votes') }}></div>
-                            {{ include('admin/_votes_frame.html.twig', {question: question, totalParticipants: session.participants|length, byChoice: byChoice}) }}
+                            <turbo-frame
+                                id="votes-frame-{{ question.id }}"
+                                src="{{ path('admin_votes_frame', {sessionId: session.id, id: question.id}) }}"
+                                data-controller="mercure-reload"
+                                data-mercure-reload-url-value="{{ mercure(admin_topic) }}">
+                                {{ include('admin/_votes_content.html.twig', {question: question, totalParticipants: session.participants|length, byChoice: byChoice}) }}
+                            </turbo-frame>
                         {% endif %}
 
                         {# Results for closed question #}

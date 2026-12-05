@@ -6,22 +6,34 @@ use App\Entity\Participant;
 use App\Entity\Question;
 use App\Repository\ParticipantRepository;
 use App\Repository\VoteRepository;
+use App\Service\ParticipantAccess;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
 class StatusFrameController extends AbstractController
 {
-    #[Route('/p/{token}/status', name: 'participant_status_frame')]
-    public function __invoke(string $token, ParticipantRepository $participantRepository, VoteRepository $voteRepository): Response
+    public function __construct(private readonly ParticipantRepository $participantRepository, private readonly VoteRepository $voteRepository, private readonly ParticipantAccess $participantAccess)
     {
-        $participant = $participantRepository->findByToken($token);
+    }
+
+    #[Route('/p/{token}/status', name: 'participant_status_frame')]
+    public function __invoke(string $token, Request $request): Response
+    {
+        $participant = $this->participantRepository->findByToken($token);
+        // Lien libéré (token révoqué) ou participant retiré : on retrouve la session grâce à l'appareil, s'il la connaît.
         if (!$participant instanceof Participant) {
-            return $this->render('participant/_removed_frame.html.twig', ['session' => null], new Response('', Response::HTTP_OK));
+            return $this->render('participant/_removed_frame.html.twig', [
+                'sessionToken' => $this->participantAccess->findSessionTokenFor($request, $token),
+            ], new Response('', Response::HTTP_OK));
         }
 
-        if (!$participant->isClaimed()) {
-            return $this->render('participant/_removed_frame.html.twig', ['session' => $participant->getSession()], new Response('', Response::HTTP_OK));
+        if (!$this->participantAccess->isAuthorized($request, $participant)) {
+            return $this->render('participant/_removed_frame.html.twig', [
+                'sessionToken' => null,
+                'confirmToken' => $participant->getToken(),
+            ], new Response('', Response::HTTP_OK));
         }
 
         $session = $participant->getSession();
@@ -32,7 +44,7 @@ class StatusFrameController extends AbstractController
         $closedResults = [];
         foreach ($session->getQuestions() as $question) {
             if ($question->isClosed()) {
-                $rawResults = $voteRepository->getResultsForQuestion($question);
+                $rawResults = $this->voteRepository->getResultsForQuestion($question);
                 $totalVotes = array_sum(array_column($rawResults, 'count'));
                 $byChoice = [];
                 foreach ($rawResults as $row) {
@@ -40,7 +52,7 @@ class StatusFrameController extends AbstractController
                 }
 
                 $freeTexts = [];
-                foreach ($voteRepository->getFreeTextsForQuestion($question) as $row) {
+                foreach ($this->voteRepository->getFreeTextsForQuestion($question) as $row) {
                     $freeTexts[(int) $row['choice_id']][] = $row['free_text'];
                 }
 

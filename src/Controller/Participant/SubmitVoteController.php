@@ -7,7 +7,8 @@ use App\Entity\Question;
 use App\Entity\Vote;
 use App\Repository\ChoiceRepository;
 use App\Repository\ParticipantRepository;
-use App\Repository\VoteRepository;
+use App\Service\ParticipantAccess;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -16,12 +17,21 @@ use Symfony\Component\Routing\Attribute\Route;
 
 class SubmitVoteController extends AbstractController
 {
-    #[Route('/p/{token}/submit-vote', name: 'participant_submit_vote', methods: ['POST'])]
-    public function __invoke(string $token, Request $request, ParticipantRepository $participantRepository, ChoiceRepository $choiceRepository, VoteRepository $voteRepository, EntityManagerInterface $entityManager): Response
+    public function __construct(private readonly ParticipantRepository $participantRepository, private readonly ChoiceRepository $choiceRepository, private readonly EntityManagerInterface $entityManager, private readonly ParticipantAccess $participantAccess)
     {
-        $participant = $participantRepository->findByToken($token);
+    }
+
+    #[Route('/p/{token}/submit-vote', name: 'participant_submit_vote', methods: ['POST'])]
+    public function __invoke(string $token, Request $request): Response
+    {
+        $participant = $this->participantRepository->findByToken($token);
         if (!$participant instanceof Participant) {
             throw $this->createNotFoundException('Participant introuvable.');
+        }
+
+        // Le token du lien ne suffit pas : l'appareil doit l'avoir confirmé (voir ParticipantAccess).
+        if (!$this->participantAccess->isAuthorized($request, $participant)) {
+            return $this->redirectToRoute('participant_vote', ['token' => $token]);
         }
 
         $session = $participant->getSession();
@@ -40,7 +50,7 @@ class SubmitVoteController extends AbstractController
         }
 
         $choiceId = (int) $request->request->get('choice_id');
-        $choice = $choiceRepository->find($choiceId);
+        $choice = $this->choiceRepository->find($choiceId);
 
         if (!$choice || $choice->getQuestion() !== $activeQuestion) {
             $this->addFlash('error', 'Choix invalide.');
@@ -50,7 +60,7 @@ class SubmitVoteController extends AbstractController
 
         $freeText = null;
         if ($choice->isAllowFreeText()) {
-            $freeText = trim($request->request->getString('free_text'));
+            $freeText = mb_substr(trim($request->request->getString('free_text')), 0, 500);
             if ('' === $freeText) {
                 $freeText = null;
             }
@@ -62,8 +72,16 @@ class SubmitVoteController extends AbstractController
         $vote->setChoice($choice);
         $vote->setFreeText($freeText);
 
-        $entityManager->persist($vote);
-        $entityManager->flush();
+        $this->entityManager->persist($vote);
+
+        try {
+            $this->entityManager->flush();
+        } catch (UniqueConstraintViolationException) {
+            // Deux envois simultanés : le vote est déjà enregistré, l'unicité (participant, question) a joué son rôle.
+            $this->addFlash('info', 'Vous avez déjà voté sur cette question.');
+
+            return $this->redirectToRoute('participant_vote', ['token' => $token]);
+        }
 
         $this->addFlash('success', 'Vote enregistré !');
 

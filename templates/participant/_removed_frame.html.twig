@@ -2,13 +2,18 @@
     <div class="card text-center py-5 border-warning" data-testid="released">
         <div class="card-body">
             <i class="bi bi-person-x display-3 text-warning"></i>
-            {% if session %}
-                <h3 class="mt-3">Votre nom a été libéré</h3>
-                <p class="text-muted">L'organisateur a libéré votre nom. Choisissez-le à nouveau pour continuer.</p>
-                <a href="{{ path('session_join', {token: session.token}) }}" class="btn btn-primary" data-turbo-frame="_top">Choisir mon nom</a>
+            {% if confirmToken|default(null) %}
+                <h3 class="mt-3">Confirmez votre identité</h3>
+                <p class="text-muted">Cet appareil n'est pas (ou plus) lié à votre nom.</p>
+                <a href="{{ path('participant_vote', {token: confirmToken}) }}" class="btn btn-primary" data-turbo-frame="_top">Continuer</a>
             {% else %}
-                <h3 class="mt-3">Vous avez été retiré de la session</h3>
-                <p class="text-muted">Rouvrez le lien de partage de la session pour vous reconnecter.</p>
+                <h3 class="mt-3">Vous n'êtes plus connecté</h3>
+                <p class="text-muted">L'organisateur a libéré votre nom ou vous a retiré de la session.</p>
+                {% if sessionToken|default(null) %}
+                    <a href="{{ path('session_join', {token: sessionToken}) }}" class="btn btn-primary" data-turbo-frame="_top">Choisir mon nom</a>
+                {% else %}
+                    <p class="text-muted small">Rouvrez le lien de partage de la session pour vous reconnecter.</p>
+                {% endif %}
             {% endif %}
         </div>
     </div>

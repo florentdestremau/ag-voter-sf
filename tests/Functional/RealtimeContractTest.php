@@ -115,6 +115,12 @@ final class RealtimeContractTest extends WebTestCase
         return $result;
     }
 
+    /** Confirme le lien personnel sur l'appareil du client (« Oui, c'est moi »). */
+    private function confirm(KernelBrowser $client, string $participantToken): void
+    {
+        $client->request(Request::METHOD_POST, '/p/'.$participantToken.'/confirm');
+    }
+
     private function assertPublished(string $topic, string $message = ''): void
     {
         $this->assertContains($topic, RecordingHub::topics(), $message ?: \sprintf('Rien n\'a été publié sur "%s". Publié : %s', $topic, implode(', ', array_unique(RecordingHub::topics()))));
@@ -125,12 +131,19 @@ final class RealtimeContractTest extends WebTestCase
         $this->assertNotContains($topic, RecordingHub::topics());
     }
 
-    private function publishedBody(string $topic): string
+    /** @param array{token: string} $fixture */
+    private function adminTopic(array $fixture): string
     {
-        $updates = RecordingHub::updatesFor($topic);
-        $this->assertNotEmpty($updates, \sprintf('Rien n\'a été publié sur "%s".', $topic));
+        return \sprintf('session/%s/admin-events', $fixture['token']);
+    }
 
-        return array_last($updates)?->getData() ?? '';
+    /** Contenu que la page admin recharge après le signal (route protégée par l'authentification admin). */
+    private function adminParticipantsFrame(KernelBrowser $client, int $sessionId): string
+    {
+        $client->request(Request::METHOD_GET, \sprintf('/admin/sessions/%d/participants-frame', $sessionId));
+        $this->assertResponseIsSuccessful();
+
+        return (string) $client->getResponse()->getContent();
     }
 
     /** Un sujet est écouté soit via une URL de hub (mercure()), soit via turbo_stream_listen() (attribut topic-value). */
@@ -156,15 +169,15 @@ final class RealtimeContractTest extends WebTestCase
         $client->request(Request::METHOD_POST, '/s/'.$fixture['token'], ['participant' => $fixture['participants']['Alice Martin']['id']]);
         $this->assertResponseRedirects();
 
-        $id = $fixture['session'];
-        $this->assertPublished(\sprintf('session/%d/participants', $id));
-        $this->assertPublished(\sprintf('session/%d/participant-events', $id));
-        $frame = $this->publishedBody(\sprintf('session/%d/participants', $id));
+        $this->assertPublished($this->adminTopic($fixture));
+        $this->assertPublished(\sprintf('session/%d/participant-events', $fixture['session']));
+
+        $frame = $this->adminParticipantsFrame($this->adminClient(), $fixture['session']);
         $this->assertStringContainsString('data-status="claimed"', $frame);
         $this->assertStringContainsString('data-testid="claimed-count">1<', $frame);
     }
 
-    public function testAddingParticipantsPublishesTheFreshListIncludingNewNames(): void
+    public function testAddingParticipantsPublishesAndTheReloadedListIncludesNewNames(): void
     {
         $fixture = $this->createSession(names: ['Alice Martin']);
         $client = $this->adminClient();
@@ -172,12 +185,13 @@ final class RealtimeContractTest extends WebTestCase
         $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $fixture['session']), ['names' => "Bob Durand\nClara Petit"]);
         $this->assertResponseRedirects();
 
-        $id = $fixture['session'];
-        $frame = $this->publishedBody(\sprintf('session/%d/participants', $id));
-        $this->assertStringContainsString('Bob Durand', $frame, 'Le HTML publié doit contenir les noms qui viennent d\'être ajoutés.');
+        $this->assertPublished($this->adminTopic($fixture));
+        $this->assertPublished(\sprintf('session/%d/participant-events', $fixture['session']), 'Les pages de choix du nom doivent être prévenues.');
+
+        $frame = $this->adminParticipantsFrame($client, $fixture['session']);
+        $this->assertStringContainsString('Bob Durand', $frame);
         $this->assertStringContainsString('Clara Petit', $frame);
         $this->assertStringContainsString('data-testid="participants-count">3<', $frame);
-        $this->assertPublished(\sprintf('session/%d/participant-events', $id), 'Les pages de choix du nom doivent être prévenues.');
     }
 
     public function testReleasingAParticipantPushesToAdminAndToThePersonConcerned(): void
@@ -188,10 +202,9 @@ final class RealtimeContractTest extends WebTestCase
         $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $fixture['session'], $fixture['participants']['Alice Martin']['id']));
         $this->assertResponseRedirects();
 
-        $id = $fixture['session'];
-        $this->assertPublished(\sprintf('session/%d/participants', $id));
-        $this->assertPublished(\sprintf('session/%d/participant-events', $id));
-        $this->assertStringContainsString('data-testid="claimed-count">0<', $this->publishedBody(\sprintf('session/%d/participants', $id)));
+        $this->assertPublished($this->adminTopic($fixture));
+        $this->assertPublished(\sprintf('session/%d/participant-events', $fixture['session']));
+        $this->assertStringContainsString('data-testid="claimed-count">0<', $this->adminParticipantsFrame($client, $fixture['session']));
     }
 
     public function testRemovingAParticipantPushesToAdminAndToWatchers(): void
@@ -202,24 +215,26 @@ final class RealtimeContractTest extends WebTestCase
         $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/remove-participant/%d', $fixture['session'], $fixture['participants']['Alice Martin']['id']));
         $this->assertResponseRedirects();
 
-        $id = $fixture['session'];
-        $frame = $this->publishedBody(\sprintf('session/%d/participants', $id));
+        $this->assertPublished($this->adminTopic($fixture));
+        $this->assertPublished(\sprintf('session/%d/participant-events', $fixture['session']));
+        $frame = $this->adminParticipantsFrame($client, $fixture['session']);
         $this->assertStringNotContainsString('Alice Martin', $frame);
         $this->assertStringContainsString('data-testid="participants-count">1<', $frame);
-        $this->assertPublished(\sprintf('session/%d/participant-events', $id));
     }
 
     public function testLeavingPushesToAdminAndToWatchers(): void
     {
         $fixture = $this->createSession(claimed: ['Alice Martin']);
         $client = $this->client;
+        $this->confirm($client, $fixture['participants']['Alice Martin']['token']);
+        RecordingHub::reset();
 
         $client->request(Request::METHOD_POST, \sprintf('/p/%s/leave', $fixture['participants']['Alice Martin']['token']));
         $this->assertResponseRedirects();
 
-        $id = $fixture['session'];
-        $this->assertStringContainsString('data-testid="claimed-count">0<', $this->publishedBody(\sprintf('session/%d/participants', $id)));
-        $this->assertPublished(\sprintf('session/%d/participant-events', $id));
+        $this->assertPublished($this->adminTopic($fixture));
+        $this->assertPublished(\sprintf('session/%d/participant-events', $fixture['session']));
+        $this->assertStringContainsString('data-testid="claimed-count">0<', $this->adminParticipantsFrame($this->adminClient(), $fixture['session']));
     }
 
     // -------------------------------------------------------------------------
@@ -258,46 +273,87 @@ final class RealtimeContractTest extends WebTestCase
         $question = $this->addQuestion($fixture['session'], Question::STATUS_ACTIVE);
         $alice = $fixture['participants']['Alice Martin'];
         $client = $this->client;
+        $this->confirm($client, $alice['token']);
+        RecordingHub::reset();
 
         $client->request(Request::METHOD_POST, \sprintf('/p/%s/submit-vote', $alice['token']), ['choice_id' => $question['pour']]);
         $this->assertResponseRedirects();
 
-        $votes = $this->publishedBody(\sprintf('session/%d/votes', $fixture['session']));
-        $this->assertStringContainsString('1/3', $votes);
-        $this->assertStringContainsString('Pour', $votes);
+        $this->assertPublished($this->adminTopic($fixture));
         $this->assertPublished(\sprintf('participant/%d/events', $alice['id']), 'Les autres onglets du votant doivent être prévenus.');
         $this->assertNotPublished(\sprintf('participant/%d/events', $fixture['participants']['Bob Durand']['id']));
+
+        $admin = $this->adminClient();
+        $admin->request(Request::METHOD_GET, \sprintf('/admin/sessions/%d/questions/%d/votes-frame', $fixture['session'], $question['question']));
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorTextContains('body', '1/3');
+        $this->assertSelectorTextContains('body', 'Pour');
     }
 
     public function testAddingAParticipantDuringAQuestionUpdatesTheExpectedTotal(): void
     {
         $fixture = $this->createSession(Session::STATUS_ACTIVE, ['Alice Martin'], ['Alice Martin']);
-        $this->addQuestion($fixture['session'], Question::STATUS_ACTIVE);
+        $question = $this->addQuestion($fixture['session'], Question::STATUS_ACTIVE);
         $client = $this->adminClient();
 
         $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $fixture['session']), ['names' => 'Denis Roux']);
 
-        $this->assertStringContainsString('0/2', $this->publishedBody(\sprintf('session/%d/votes', $fixture['session'])));
+        $this->assertPublished($this->adminTopic($fixture));
+        $client->request(Request::METHOD_GET, \sprintf('/admin/sessions/%d/questions/%d/votes-frame', $fixture['session'], $question['question']));
+        $this->assertSelectorTextContains('body', '0/2');
     }
 
     // -------------------------------------------------------------------------
     // Abonnements : les pages écoutent bien ce qui est publié
     // -------------------------------------------------------------------------
 
-    public function testAdminPageListensToParticipantsAndVotes(): void
+    public function testAdminPageListensToTheAdminTopicOnParticipantsAndVotes(): void
     {
         $fixture = $this->createSession(Session::STATUS_ACTIVE);
-        $this->addQuestion($fixture['session'], Question::STATUS_ACTIVE);
+        $question = $this->addQuestion($fixture['session'], Question::STATUS_ACTIVE);
         $client = $this->adminClient();
 
         $client->request(Request::METHOD_GET, '/admin/sessions/'.$fixture['session']);
         $this->assertResponseIsSuccessful();
         $html = (string) $client->getResponse()->getContent();
 
-        $this->assertPageListensTo($html, \sprintf('session/%d/participants', $fixture['session']));
-        $this->assertPageListensTo($html, \sprintf('session/%d/votes', $fixture['session']));
-        $this->assertStringContainsString('id="participants-frame"', $html, 'La cible du turbo-stream "participants-frame" doit exister.');
-        $this->assertStringContainsString('id="votes-frame-', $html, 'La cible du turbo-stream des votes doit exister.');
+        $this->assertPageListensTo($html, $this->adminTopic($fixture));
+        $this->assertSelectorExists(\sprintf('turbo-frame#participants-frame[data-controller="mercure-reload"][src="/admin/sessions/%d/participants-frame"]', $fixture['session']));
+        $this->assertSelectorExists(\sprintf('turbo-frame#votes-frame-%d[data-controller="mercure-reload"]', $question['question']));
+    }
+
+    /**
+     * Le hub Mercure est lisible anonymement : rien d'autre qu'un signal ne doit y transiter
+     * (ni noms, ni liens personnels /p/{token}, ni décomptes de votes, ni HTML).
+     */
+    public function testNothingButReloadSignalsIsEverPublished(): void
+    {
+        $fixture = $this->createSession(Session::STATUS_PENDING, ['Alice Martin', 'Bob Durand']);
+        $question = $this->addQuestion($fixture['session'], Question::STATUS_PENDING);
+        $admin = $this->adminClient();
+        $alice = $fixture['participants']['Alice Martin'];
+        $id = $fixture['session'];
+
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $id), ['names' => 'Clara Petit']);
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/open', $id));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/questions/%d/activate', $id, $question['question']));
+        $admin->request(Request::METHOD_POST, '/s/'.$fixture['token'], ['participant' => $alice['id']]);
+        $admin->request(Request::METHOD_POST, \sprintf('/p/%s/submit-vote', $alice['token']), ['choice_id' => $question['pour']]);
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $id, $alice['id']));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/remove-participant/%d', $id, $fixture['participants']['Bob Durand']['id']));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/questions/%d/close', $id, $question['question']));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/close', $id));
+
+        $updates = RecordingHub::updates();
+        $this->assertNotEmpty($updates);
+        foreach ($updates as $update) {
+            $this->assertSame('{"type":"reload"}', $update->getData(), \sprintf('Le sujet "%s" transporte autre chose qu\'un signal.', implode(',', $update->getTopics())));
+        }
+
+        // Le sujet admin n'est pas devinable à partir des ids séquentiels : il repose sur le token de session.
+        $this->assertContains($this->adminTopic($fixture), RecordingHub::topics());
+        $this->assertNotContains(\sprintf('session/%d/participants', $id), RecordingHub::topics());
+        $this->assertNotContains(\sprintf('session/%d/votes', $id), RecordingHub::topics());
     }
 
     public function testMemberVotePageListensToSessionEventsAndToItsOwnEvents(): void
@@ -305,6 +361,7 @@ final class RealtimeContractTest extends WebTestCase
         $fixture = $this->createSession(Session::STATUS_ACTIVE, claimed: ['Alice Martin']);
         $alice = $fixture['participants']['Alice Martin'];
         $client = $this->client;
+        $this->confirm($client, $alice['token']);
 
         $client->request(Request::METHOD_GET, '/p/'.$alice['token']);
         $this->assertResponseIsSuccessful();
@@ -351,15 +408,16 @@ final class RealtimeContractTest extends WebTestCase
         $member = $this->client;
         $member->request(Request::METHOD_POST, '/s/'.$fixture['token'], ['participant' => $alice['id']]);
         $member->request(Request::METHOD_POST, \sprintf('/p/%s/submit-vote', $alice['token']), ['choice_id' => $question['pour']]);
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $id, $alice['id']));
 
         $pages = [];
         $admin->request(Request::METHOD_GET, '/admin/sessions/'.$id);
         $pages[] = (string) $admin->getResponse()->getContent();
-        $member->request(Request::METHOD_GET, '/s/'.$fixture['token']);
-        $pages[] = (string) $member->getResponse()->getContent();
         $member->request(Request::METHOD_GET, '/p/'.$alice['token']);
         $pages[] = (string) $member->getResponse()->getContent();
+        $member->request(Request::METHOD_GET, '/s/'.$fixture['token'].'/list');
+        $member->request(Request::METHOD_GET, '/s/'.$fixture['token']);
+        $pages[] = (string) $member->getResponse()->getContent();
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $id, $alice['id']));
         $all = implode("\n", $pages);
 
         $topics = array_unique(RecordingHub::topics());
@@ -375,72 +433,85 @@ final class RealtimeContractTest extends WebTestCase
 
     public function testStatusFrameTellsAReleasedPersonToChooseAgain(): void
     {
-        $fixture = $this->createSession();
+        $fixture = $this->createSession(claimed: ['Alice Martin']);
         $alice = $fixture['participants']['Alice Martin'];
         $client = $this->client;
+        $this->confirm($client, $alice['token']);
 
+        // L'admin libère le nom : l'ancien lien est révoqué (token changé).
+        $admin = $this->adminClient();
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $fixture['session'], $alice['id']));
+
+        // Le même appareil, qui garde l'ancien token, est renvoyé vers la liste.
         $client->request(Request::METHOD_GET, \sprintf('/p/%s/status', $alice['token']));
 
         $this->assertResponseIsSuccessful();
         $this->assertSelectorExists('[data-testid="released"]');
-        $this->assertSelectorTextContains('body', 'Votre nom a été libéré');
+        $this->assertSelectorTextContains('body', 'Vous n\'êtes plus connecté');
         $this->assertSelectorExists('a[data-turbo-frame="_top"][href="/s/'.$fixture['token'].'"]');
     }
 
-    public function testStatusFrameTellsARemovedPersonTheyWereRemoved(): void
+    public function testStatusFrameForAnUnknownLinkTellsToReopenTheShareLink(): void
     {
         $client = $this->client;
 
         $client->request(Request::METHOD_GET, '/p/0123456789abcdef0123456789abcdef/status');
 
         $this->assertResponseIsSuccessful();
-        $this->assertSelectorTextContains('body', 'Vous avez été retiré de la session');
+        $this->assertSelectorTextContains('body', 'Vous n\'êtes plus connecté');
+        $this->assertSelectorNotExists('a[href^="/s/"]');
     }
 
-    public function testClaimedPersonSeesTheNormalStatusFrame(): void
+    public function testConfirmedPersonSeesTheNormalStatusFrame(): void
     {
         $fixture = $this->createSession(claimed: ['Alice Martin']);
+        $token = $fixture['participants']['Alice Martin']['token'];
         $client = $this->client;
+        $this->confirm($client, $token);
 
-        $client->request(Request::METHOD_GET, \sprintf('/p/%s/status', $fixture['participants']['Alice Martin']['token']));
+        $client->request(Request::METHOD_GET, \sprintf('/p/%s/status', $token));
 
         $this->assertResponseIsSuccessful();
         $this->assertSelectorNotExists('[data-testid="released"]');
         $this->assertSelectorTextContains('body', 'Salle d\'attente');
     }
 
-    public function testReleasedPersonReopeningTheirPersonalLinkIsSentBackToTheList(): void
+    public function testAReleasedLinkIsDeadEverywhere(): void
     {
-        $fixture = $this->createSession(claimed: ['Alice Martin']);
+        $fixture = $this->createSession(Session::STATUS_ACTIVE, claimed: ['Alice Martin']);
+        $question = $this->addQuestion($fixture['session'], Question::STATUS_ACTIVE);
         $alice = $fixture['participants']['Alice Martin'];
         $client = $this->client;
+        $this->confirm($client, $alice['token']);
 
-        // Alice est reconnue sur cet appareil...
+        $admin = $this->adminClient();
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $fixture['session'], $alice['id']));
+
+        // L'ancien lien ne permet plus ni de voir, ni de voter, ni de libérer, ni de reprendre le nom.
         $client->request(Request::METHOD_GET, '/p/'.$alice['token']);
-        $this->assertResponseIsSuccessful();
+        $this->assertResponseStatusCodeSame(404);
+        $client->request(Request::METHOD_POST, \sprintf('/p/%s/submit-vote', $alice['token']), ['choice_id' => $question['pour']]);
+        $this->assertResponseStatusCodeSame(404);
+        $client->request(Request::METHOD_POST, \sprintf('/p/%s/confirm', $alice['token']));
+        $this->assertResponseStatusCodeSame(404);
+        $client->request(Request::METHOD_POST, \sprintf('/p/%s/leave', $alice['token']));
+        $this->assertResponseRedirects('/');
 
-        // ... l'admin libère son nom ...
-        $em = $this->em();
-        $entity = $em->find(Participant::class, $alice['id']);
-        $this->assertInstanceOf(Participant::class, $entity);
-        $entity->release();
-        $em->flush();
-        $em->clear();
-
-        // ... elle ne reprend pas son nom automatiquement : retour à la liste.
-        $client->request(Request::METHOD_GET, '/p/'.$alice['token']);
-        $this->assertResponseRedirects('/s/'.$fixture['token']);
-        $fresh = $em->find(Participant::class, $alice['id']);
+        $fresh = $this->em()->find(Participant::class, $alice['id']);
         $this->assertInstanceOf(Participant::class, $fresh);
         $this->assertFalse($fresh->isClaimed());
+        $this->assertNotSame($alice['token'], $fresh->getToken());
+        $this->assertCount(0, $fresh->getVotes());
     }
 
     public function testClosedSessionStatusFrameShowsTheEndScreen(): void
     {
         $fixture = $this->createSession(Session::STATUS_CLOSED, claimed: ['Alice Martin']);
+        $token = $fixture['participants']['Alice Martin']['token'];
         $client = $this->client;
+        $this->confirm($client, $token);
 
-        $client->request(Request::METHOD_GET, \sprintf('/p/%s/status', $fixture['participants']['Alice Martin']['token']));
+        $client->request(Request::METHOD_GET, \sprintf('/p/%s/status', $token));
 
         $this->assertSelectorTextContains('body', 'Session terminée');
     }

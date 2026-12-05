@@ -17,11 +17,8 @@ use Psr\Log\LoggerInterface;
 #[AsDoctrineListener(event: Events::postFlush)]
 class MercureDoctrineListener
 {
-    /** @var array<int, true> */
-    private array $participantsSessions = [];
-
-    /** @var array<int, true> */
-    private array $votesSessions = [];
+    /** @var array<int, true> Sessions dont la page admin (participants, votes) doit se recharger. */
+    private array $adminSessions = [];
 
     /** @var array<int, true> */
     private array $reloadSessions = [];
@@ -37,8 +34,7 @@ class MercureDoctrineListener
 
     public function onFlush(OnFlushEventArgs $onFlushEventArgs): void
     {
-        $this->participantsSessions = [];
-        $this->votesSessions = [];
+        $this->adminSessions = [];
         $this->reloadSessions = [];
         $this->participantEvents = [];
 
@@ -62,22 +58,10 @@ class MercureDoctrineListener
         $entityManager = $postFlushEventArgs->getObjectManager();
 
         try {
-            foreach ($this->participantsSessions as $sessionId => $_) {
+            foreach (array_keys($this->adminSessions) as $sessionId) {
                 $session = $entityManager->find(Session::class, $sessionId);
                 if ($session instanceof Session) {
-                    $this->sessionMercurePublisher->publishParticipantsFrame($session);
-                }
-            }
-
-            foreach (array_keys($this->votesSessions) as $sessionId) {
-                $session = $entityManager->find(Session::class, $sessionId);
-                if (!$session instanceof Session) {
-                    continue;
-                }
-
-                $activeQuestion = $session->getActiveQuestion();
-                if ($activeQuestion instanceof Question) {
-                    $this->sessionMercurePublisher->publishVotesFrame($activeQuestion, $entityManager->getRepository(Participant::class)->count(['session' => $session]));
+                    $this->sessionMercurePublisher->publishAdminReload($session);
                 }
             }
 
@@ -97,8 +81,7 @@ class MercureDoctrineListener
         } catch (\Throwable $throwable) {
             $this->logger?->error('Failed to publish Mercure update: '.$throwable->getMessage());
         } finally {
-            $this->participantsSessions = [];
-            $this->votesSessions = [];
+            $this->adminSessions = [];
             $this->reloadSessions = [];
             $this->participantEvents = [];
         }
@@ -109,9 +92,8 @@ class MercureDoctrineListener
         if ($entity instanceof Participant) {
             $sessionId = $entity->getSession()->getId();
             if (null !== $sessionId) {
-                $this->participantsSessions[$sessionId] = true;
-                // Le total de votants attendus change, et les listes de noms / écrans des participants aussi.
-                $this->votesSessions[$sessionId] = true;
+                // Liste admin et total de votants attendus changent ; listes de noms et écrans des membres aussi.
+                $this->adminSessions[$sessionId] = true;
                 $this->reloadSessions[$sessionId] = true;
             }
         }
@@ -119,7 +101,7 @@ class MercureDoctrineListener
         if ($entity instanceof Vote) {
             $sessionId = $entity->getQuestion()->getSession()->getId();
             if (null !== $sessionId) {
-                $this->votesSessions[$sessionId] = true;
+                $this->adminSessions[$sessionId] = true;
             }
 
             $participantId = $entity->getParticipant()->getId();

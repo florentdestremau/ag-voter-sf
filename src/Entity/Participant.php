@@ -99,9 +99,14 @@ class Participant
         return $this;
     }
 
+    /**
+     * Libère le nom ET révoque l'ancien lien personnel : l'ancien token (et les appareils qui l'avaient confirmé)
+     * ne donnent plus aucun droit.
+     */
     public function release(): static
     {
         $this->claimedAt = null;
+        $this->token = bin2hex(random_bytes(16));
 
         return $this;
     }
