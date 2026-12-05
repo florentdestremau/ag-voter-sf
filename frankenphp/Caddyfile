@@ -18,6 +18,7 @@
 	encode zstd br gzip
 
 	mercure {
+		protocol_version_compatibility 8
 		publisher_jwt {env.MERCURE_JWT_SECRET} HS256
 		subscriber_jwt {env.MERCURE_JWT_SECRET} HS256
 		anonymous
