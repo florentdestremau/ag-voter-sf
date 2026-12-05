@@ -74,6 +74,11 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: [ci, build-and-push]
     runs-on: ubuntu-latest
+    # Les secrets de déploiement vivent dans l'environnement « production »,
+    # réservé à la branche master : un workflow lancé depuis une autre branche ne peut pas les lire.
+    environment:
+      name: production
+      url: https://ag-voter-sf.once.florent.cc
     concurrency:
       group: deploy-production
       cancel-in-progress: false
