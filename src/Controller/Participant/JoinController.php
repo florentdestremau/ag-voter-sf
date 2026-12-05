@@ -53,7 +53,7 @@ class JoinController extends AbstractController
             if (!$participant instanceof Participant || $participant->getSession() !== $session) {
                 $error = 'Merci de choisir votre nom dans la liste.';
             } elseif (!$this->participantClaimer->claim($participant)) {
-                $error = \sprintf('« %s » vient d\'être choisi par quelqu\'un d\'autre. Si c\'est une erreur, prévenez l\'organisateur.', $participant->getName());
+                $error = \sprintf("« %s » vient d'être choisi par quelqu'un d'autre. Si c'est une erreur, prévenez l'organisateur.", $participant->getName());
             } else {
                 $this->participantAccess->bind($request, $participant);
 

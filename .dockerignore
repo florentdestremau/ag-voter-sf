@@ -13,3 +13,9 @@ node_modules/
 dist/
 test-run/
 e2e/
+.claude
+.env.dev
+.env.test
+.phpunit.cache
+.githooks
+**/node_modules

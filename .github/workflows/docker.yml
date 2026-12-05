@@ -91,4 +91,4 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           # La clé est restreinte côté serveur à une commande forcée : seul le tag est transmis.
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" "sha-$(echo "$GITHUB_SHA" | cut -c1-7)"
+            "$DEPLOY_USER@$DEPLOY_HOST" "sha-${GITHUB_SHA:0:7}"

@@ -24,9 +24,14 @@ security:
                 default_target_path: admin_index
                 username_parameter: username
                 password_parameter: password
+                enable_csrf: true
+            login_throttling:
+                max_attempts: 5
+                interval: '15 minutes'
             logout:
                 path: logout
                 target: login
+                enable_csrf: true
         main:
             lazy: true
 

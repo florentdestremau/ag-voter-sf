@@ -8,6 +8,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsCsrfTokenValid;
 
 class ParticipantReleaseController extends AbstractController
 {
@@ -17,6 +18,7 @@ class ParticipantReleaseController extends AbstractController
 
     /** Libère un nom pris par erreur : la personne retournera sur la liste pour se désigner à nouveau. */
     #[Route('/admin/sessions/{id}/release-participant/{pid}', name: 'admin_release_participant', methods: ['POST'])]
+    #[IsCsrfTokenValid('submit', tokenKey: '_csrf_token')]
     public function __invoke(int $id, int $pid): Response
     {
         $session = $this->sessionRepository->find($id);

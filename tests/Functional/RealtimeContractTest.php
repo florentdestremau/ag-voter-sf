@@ -22,6 +22,9 @@ use Symfony\Component\Security\Core\User\UserProviderInterface;
  */
 final class RealtimeContractTest extends WebTestCase
 {
+    /** Jeton CSRF sans état : seul compte ici le format (longueur) ; la protection vérifie l'en-tête Origin. */
+    private const string CSRF = 'test-csrf-token-0123456789abcdef';
+
     private KernelBrowser $client;
 
     protected function setUp(): void
@@ -44,6 +47,9 @@ final class RealtimeContractTest extends WebTestCase
         $this->assertInstanceOf(UserProviderInterface::class, $provider);
         $this->client->loginUser($provider->loadUserByIdentifier('admin'), 'admin');
 
+        // Le navigateur envoie l'en-tête Origin ; c'est ce que contrôle la protection CSRF sans état.
+        $this->client->setServerParameter('HTTP_ORIGIN', 'http://localhost');
+
         return $this->client;
     }
 
@@ -59,6 +65,7 @@ final class RealtimeContractTest extends WebTestCase
         $session = new Session();
         $session->setName('Contrat temps réel');
         $session->setStatus($status);
+
         $em->persist($session);
 
         $participants = [];
@@ -102,12 +109,15 @@ final class RealtimeContractTest extends WebTestCase
         $question->setSession($session);
         $question->setText('Approuvez-vous ?');
         $question->setStatus($status);
+
         $pour = new Choice()->setText('Pour')->setOrderIndex(0);
         $contre = new Choice()->setText('Contre')->setOrderIndex(1);
         $question->addChoice($pour);
         $question->addChoice($contre);
+
         $em->persist($question);
         $em->flush();
+
         $result = ['question' => (int) $question->getId(), 'pour' => (int) $pour->getId()];
         $em->clear();
         RecordingHub::reset();
@@ -182,7 +192,7 @@ final class RealtimeContractTest extends WebTestCase
         $fixture = $this->createSession(names: ['Alice Martin']);
         $client = $this->adminClient();
 
-        $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $fixture['session']), ['names' => "Bob Durand\nClara Petit"]);
+        $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $fixture['session']), ['_csrf_token' => self::CSRF, 'names' => "Bob Durand\nClara Petit"]);
         $this->assertResponseRedirects();
 
         $this->assertPublished($this->adminTopic($fixture));
@@ -199,7 +209,7 @@ final class RealtimeContractTest extends WebTestCase
         $fixture = $this->createSession(claimed: ['Alice Martin']);
         $client = $this->adminClient();
 
-        $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $fixture['session'], $fixture['participants']['Alice Martin']['id']));
+        $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $fixture['session'], $fixture['participants']['Alice Martin']['id']), ['_csrf_token' => self::CSRF]);
         $this->assertResponseRedirects();
 
         $this->assertPublished($this->adminTopic($fixture));
@@ -212,7 +222,7 @@ final class RealtimeContractTest extends WebTestCase
         $fixture = $this->createSession(claimed: ['Alice Martin']);
         $client = $this->adminClient();
 
-        $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/remove-participant/%d', $fixture['session'], $fixture['participants']['Alice Martin']['id']));
+        $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/remove-participant/%d', $fixture['session'], $fixture['participants']['Alice Martin']['id']), ['_csrf_token' => self::CSRF]);
         $this->assertResponseRedirects();
 
         $this->assertPublished($this->adminTopic($fixture));
@@ -257,9 +267,9 @@ final class RealtimeContractTest extends WebTestCase
 
         foreach ($steps as $label => $url) {
             RecordingHub::reset();
-            $client->request(Request::METHOD_POST, $url);
+            $client->request(Request::METHOD_POST, $url, ['_csrf_token' => self::CSRF]);
             $this->assertResponseRedirects(null, null, $label);
-            $this->assertPublished($topic, \sprintf('Les membres ne sont pas prévenus à l\'étape « %s ».', $label));
+            $this->assertPublished($topic, \sprintf("Les membres ne sont pas prévenus à l'étape « %s ».", $label));
         }
     }
 
@@ -296,7 +306,7 @@ final class RealtimeContractTest extends WebTestCase
         $question = $this->addQuestion($fixture['session'], Question::STATUS_ACTIVE);
         $client = $this->adminClient();
 
-        $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $fixture['session']), ['names' => 'Denis Roux']);
+        $client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $fixture['session']), ['_csrf_token' => self::CSRF, 'names' => 'Denis Roux']);
 
         $this->assertPublished($this->adminTopic($fixture));
         $client->request(Request::METHOD_GET, \sprintf('/admin/sessions/%d/questions/%d/votes-frame', $fixture['session'], $question['question']));
@@ -334,15 +344,15 @@ final class RealtimeContractTest extends WebTestCase
         $alice = $fixture['participants']['Alice Martin'];
         $id = $fixture['session'];
 
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $id), ['names' => 'Clara Petit']);
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/open', $id));
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/questions/%d/activate', $id, $question['question']));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $id), ['_csrf_token' => self::CSRF, 'names' => 'Clara Petit']);
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/open', $id), ['_csrf_token' => self::CSRF]);
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/questions/%d/activate', $id, $question['question']), ['_csrf_token' => self::CSRF]);
         $admin->request(Request::METHOD_POST, '/s/'.$fixture['token'], ['participant' => $alice['id']]);
         $admin->request(Request::METHOD_POST, \sprintf('/p/%s/submit-vote', $alice['token']), ['choice_id' => $question['pour']]);
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $id, $alice['id']));
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/remove-participant/%d', $id, $fixture['participants']['Bob Durand']['id']));
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/questions/%d/close', $id, $question['question']));
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/close', $id));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $id, $alice['id']), ['_csrf_token' => self::CSRF]);
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/remove-participant/%d', $id, $fixture['participants']['Bob Durand']['id']), ['_csrf_token' => self::CSRF]);
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/questions/%d/close', $id, $question['question']), ['_csrf_token' => self::CSRF]);
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/close', $id), ['_csrf_token' => self::CSRF]);
 
         $updates = RecordingHub::updates();
         $this->assertNotEmpty($updates);
@@ -370,7 +380,7 @@ final class RealtimeContractTest extends WebTestCase
         $this->assertPageListensTo($html, \sprintf('session/%d/participant-events', $fixture['session']));
         $this->assertPageListensTo($html, \sprintf('participant/%d/events', $alice['id']));
         $this->assertStringContainsString('data-controller="mercure-reload"', $html);
-        $this->assertStringContainsString('/p/'.$alice['token'].'/status', $html, 'Le frame doit se recharger depuis l\'endpoint de statut.');
+        $this->assertStringContainsString('/p/'.$alice['token'].'/status', $html, "Le frame doit se recharger depuis l'endpoint de statut.");
     }
 
     public function testNamePickerPageListensAndExposesAReloadableList(): void
@@ -401,9 +411,9 @@ final class RealtimeContractTest extends WebTestCase
         $alice = $fixture['participants']['Alice Martin'];
         $id = $fixture['session'];
 
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $id), ['names' => 'Clara Petit']);
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/open', $id));
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/questions/%d/activate', $id, $question['question']));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/add-participant', $id), ['_csrf_token' => self::CSRF, 'names' => 'Clara Petit']);
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/open', $id), ['_csrf_token' => self::CSRF]);
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/questions/%d/activate', $id, $question['question']), ['_csrf_token' => self::CSRF]);
 
         $member = $this->client;
         $member->request(Request::METHOD_POST, '/s/'.$fixture['token'], ['participant' => $alice['id']]);
@@ -417,7 +427,7 @@ final class RealtimeContractTest extends WebTestCase
         $member->request(Request::METHOD_GET, '/s/'.$fixture['token'].'/list');
         $member->request(Request::METHOD_GET, '/s/'.$fixture['token']);
         $pages[] = (string) $member->getResponse()->getContent();
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $id, $alice['id']));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $id, $alice['id']), ['_csrf_token' => self::CSRF]);
         $all = implode("\n", $pages);
 
         $topics = array_unique(RecordingHub::topics());
@@ -440,14 +450,14 @@ final class RealtimeContractTest extends WebTestCase
 
         // L'admin libère le nom : l'ancien lien est révoqué (token changé).
         $admin = $this->adminClient();
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $fixture['session'], $alice['id']));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $fixture['session'], $alice['id']), ['_csrf_token' => self::CSRF]);
 
         // Le même appareil, qui garde l'ancien token, est renvoyé vers la liste.
         $client->request(Request::METHOD_GET, \sprintf('/p/%s/status', $alice['token']));
 
         $this->assertResponseIsSuccessful();
         $this->assertSelectorExists('[data-testid="released"]');
-        $this->assertSelectorTextContains('body', 'Vous n\'êtes plus connecté');
+        $this->assertSelectorTextContains('body', "Vous n'êtes plus connecté");
         $this->assertSelectorExists('a[data-turbo-frame="_top"][href="/s/'.$fixture['token'].'"]');
     }
 
@@ -458,7 +468,7 @@ final class RealtimeContractTest extends WebTestCase
         $client->request(Request::METHOD_GET, '/p/0123456789abcdef0123456789abcdef/status');
 
         $this->assertResponseIsSuccessful();
-        $this->assertSelectorTextContains('body', 'Vous n\'êtes plus connecté');
+        $this->assertSelectorTextContains('body', "Vous n'êtes plus connecté");
         $this->assertSelectorNotExists('a[href^="/s/"]');
     }
 
@@ -473,7 +483,7 @@ final class RealtimeContractTest extends WebTestCase
 
         $this->assertResponseIsSuccessful();
         $this->assertSelectorNotExists('[data-testid="released"]');
-        $this->assertSelectorTextContains('body', 'Salle d\'attente');
+        $this->assertSelectorTextContains('body', "Salle d'attente");
     }
 
     public function testAReleasedLinkIsDeadEverywhere(): void
@@ -485,7 +495,7 @@ final class RealtimeContractTest extends WebTestCase
         $this->confirm($client, $alice['token']);
 
         $admin = $this->adminClient();
-        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $fixture['session'], $alice['id']));
+        $admin->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/release-participant/%d', $fixture['session'], $alice['id']), ['_csrf_token' => self::CSRF]);
 
         // L'ancien lien ne permet plus ni de voir, ni de voter, ni de libérer, ni de reprendre le nom.
         $client->request(Request::METHOD_GET, '/p/'.$alice['token']);

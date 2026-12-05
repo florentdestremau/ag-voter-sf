@@ -14,6 +14,9 @@ use Symfony\Component\Security\Core\User\UserProviderInterface;
 
 final class AdminSessionTest extends WebTestCase
 {
+    /** Jeton CSRF sans état : seul compte ici le format (longueur) ; la protection vérifie l'en-tête Origin. */
+    private const string CSRF = 'test-csrf-token-0123456789abcdef';
+
     private function getAdminClient(): KernelBrowser
     {
         $kernelBrowser = self::createClient();
@@ -24,6 +27,9 @@ final class AdminSessionTest extends WebTestCase
             $provider->loadUserByIdentifier('admin'),
             'admin'
         );
+
+        // Le navigateur envoie l'en-tête Origin ; c'est ce que contrôle la protection CSRF sans état.
+        $kernelBrowser->setServerParameter('HTTP_ORIGIN', 'http://localhost');
 
         return $kernelBrowser;
     }
@@ -99,7 +105,7 @@ final class AdminSessionTest extends WebTestCase
         $id = $session->getId();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/open', $id));
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/open', $id), ['_csrf_token' => self::CSRF]);
         $this->assertResponseRedirects('/admin/sessions/'.$id);
 
         $fresh = $em->find(Session::class, $id);
@@ -122,7 +128,7 @@ final class AdminSessionTest extends WebTestCase
         $id = $session->getId();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/close', $id));
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/close', $id), ['_csrf_token' => self::CSRF]);
         $this->assertResponseRedirects('/admin/sessions/'.$id);
 
         $fresh = $em->find(Session::class, $id);
@@ -146,7 +152,7 @@ final class AdminSessionTest extends WebTestCase
         $this->assertSame(Session::STATUS_PENDING, $session->getStatus());
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/open', $id));
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/open', $id), ['_csrf_token' => self::CSRF]);
         $fresh = $em->find(Session::class, $id);
         $this->assertInstanceOf(Session::class, $fresh);
         $this->assertSame(Session::STATUS_ACTIVE, $fresh->getStatus());
@@ -230,7 +236,7 @@ final class AdminSessionTest extends WebTestCase
         $qid = $question->getId();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/activate', $sid, $qid));
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/activate', $sid, $qid), ['_csrf_token' => self::CSRF]);
         $this->assertResponseRedirects('/admin/sessions/'.$sid);
 
         $fresh = $em->find(Question::class, $qid);
@@ -263,7 +269,7 @@ final class AdminSessionTest extends WebTestCase
         $qid = $question->getId();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/close', $sid, $qid));
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/close', $sid, $qid), ['_csrf_token' => self::CSRF]);
         $this->assertResponseRedirects('/admin/sessions/'.$sid);
 
         $fresh = $em->find(Question::class, $qid);
@@ -294,7 +300,7 @@ final class AdminSessionTest extends WebTestCase
         $qid = $question->getId();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/delete', $sid, $qid));
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/delete', $sid, $qid), ['_csrf_token' => self::CSRF]);
         $this->assertResponseRedirects('/admin/sessions/'.$sid);
 
         $this->assertNotInstanceOf(Question::class, $em->find(Question::class, $qid));
@@ -323,7 +329,7 @@ final class AdminSessionTest extends WebTestCase
         $qid = $question->getId();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/activate', $sid, $qid));
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/activate', $sid, $qid), ['_csrf_token' => self::CSRF]);
 
         $fresh = $em->find(Question::class, $qid);
         $this->assertInstanceOf(Question::class, $fresh);
@@ -386,16 +392,19 @@ final class AdminSessionTest extends WebTestCase
 
         $session = new Session();
         $session->setName('Session ajout en masse');
+
         $existing = new Participant();
         $existing->setName('Alice Martin');
         $existing->setSession($session);
+
         $em->persist($session);
         $em->persist($existing);
         $em->flush();
+
         $id = $session->getId();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/add-participant', $id), [
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/add-participant', $id), ['_csrf_token' => self::CSRF,
             'names' => "Alice Martin\n\n  Bob Durand  \nalice martin\nC\nClara Petit\r\n",
         ]);
         $this->assertResponseRedirects();
@@ -416,18 +425,21 @@ final class AdminSessionTest extends WebTestCase
 
         $session = new Session();
         $session->setName('Session libération');
+
         $participant = new Participant();
         $participant->setName('Pris Par Erreur');
         $participant->setSession($session);
         $participant->claim();
+
         $em->persist($session);
         $em->persist($participant);
         $em->flush();
+
         $id = $session->getId();
         $pid = $participant->getId();
         $em->clear();
 
-        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/release-participant/%s', $id, $pid));
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/release-participant/%s', $id, $pid), ['_csrf_token' => self::CSRF]);
         $this->assertResponseRedirects();
 
         $fresh = $em->find(Participant::class, $pid);

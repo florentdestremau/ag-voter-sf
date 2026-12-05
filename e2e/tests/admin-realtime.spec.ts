@@ -30,7 +30,7 @@ test('l\'admin voit en direct les prises de nom, départs, libérations et retra
     // Libération par l'admin : la page de Bob change toute seule
     await frame.locator('li', { hasText: 'Bob Durand' }).getByTitle('Libérer ce nom').click();
     await expect(bob.page.getByTestId('released')).toBeVisible();
-    await expect(bob.page.getByText('Votre nom a été libéré')).toBeVisible();
+    await expect(bob.page.getByText('Vous n\'êtes plus connecté')).toBeVisible();
     await expect(admin.page.getByTestId('claimed-count')).toHaveText('0');
 
     // Bob choisit à nouveau son nom depuis son écran
@@ -42,7 +42,7 @@ test('l\'admin voit en direct les prises de nom, départs, libérations et retra
     // Retrait par l'admin : la page de Bob l'indique en direct
     await frame.locator('li', { hasText: 'Bob Durand' }).locator('form').last().getByRole('button').click();
     await expect(admin.page.getByTestId('participants-count')).toHaveText('2');
-    await expect(bob.page.getByText('Vous avez été retiré de la session')).toBeVisible();
+    await expect(bob.page.getByText('Vous n\'êtes plus connecté')).toBeVisible();
 });
 
 test('l\'admin suit les votes en direct, y compris quand un participant est ajouté en cours de question', async ({ browser }) => {

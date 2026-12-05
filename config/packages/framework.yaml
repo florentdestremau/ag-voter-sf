@@ -5,8 +5,11 @@ framework:
     # Note that the session will be started ONLY if you read or write from it.
     session: true
 
-    trusted_proxies: 'REMOTE_ADDR'
-    trusted_headers: ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-forwarded-prefix']
+    # L'application n'est joignable que via le proxy Once (réseau Docker privé) : on ne fait confiance
+    # qu'aux plages privées, et seulement pour l'IP cliente et le schéma. Surtout pas pour le host ni le préfixe,
+    # qu'un client pourrait forger pour empoisonner les URL générées.
+    trusted_proxies: 'PRIVATE_SUBNETS'
+    trusted_headers: ['x-forwarded-for', 'x-forwarded-proto']
 
     #esi: true
     #fragments: true

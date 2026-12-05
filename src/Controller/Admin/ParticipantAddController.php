@@ -9,6 +9,7 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsCsrfTokenValid;
 
 class ParticipantAddController extends AbstractController
 {
@@ -18,6 +19,7 @@ class ParticipantAddController extends AbstractController
 
     /** Ajoute un ou plusieurs participants : un nom par ligne (les doublons sont ignorés). */
     #[Route('/admin/sessions/{id}/add-participant', name: 'admin_add_participant', methods: ['POST'])]
+    #[IsCsrfTokenValid('submit', tokenKey: '_csrf_token')]
     public function __invoke(int $id, Request $request): Response
     {
         $session = $this->sessionRepository->find($id);

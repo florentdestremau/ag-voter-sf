@@ -106,9 +106,11 @@ final class ParticipantTest extends WebTestCase
 
         $session = new Session();
         $session->setName('Session join valid');
+
         $participant = new Participant();
         $participant->setName('Jean Dupont');
         $participant->setSession($session);
+
         $em->persist($session);
         $em->persist($participant);
         $em->flush();
@@ -140,10 +142,12 @@ final class ParticipantTest extends WebTestCase
 
         $session = new Session();
         $session->setName('Session nom pris');
+
         $participant = new Participant();
         $participant->setName('Marie Curie');
         $participant->setSession($session);
         $participant->claim();
+
         $em->persist($session);
         $em->persist($participant);
         $em->flush();
@@ -164,11 +168,14 @@ final class ParticipantTest extends WebTestCase
 
         $sessionA = new Session();
         $sessionA->setName('Session A');
+
         $sessionB = new Session();
         $sessionB->setName('Session B');
+
         $participant = new Participant();
         $participant->setName('Autre Session');
         $participant->setSession($sessionB);
+
         $em->persist($sessionA);
         $em->persist($sessionB);
         $em->persist($participant);
@@ -192,6 +199,7 @@ final class ParticipantTest extends WebTestCase
 
         $session = new Session();
         $session->setName('Session short name');
+
         $em->persist($session);
         $em->flush();
 
@@ -580,13 +588,16 @@ final class ParticipantTest extends WebTestCase
 
         $session = new Session();
         $session->setName('Session quitter sans lien');
+
         $participant = new Participant();
         $participant->setName('Titulaire');
         $participant->setSession($session);
         $participant->claim();
+
         $em->persist($session);
         $em->persist($participant);
         $em->flush();
+
         $pToken = $participant->getToken();
         $pid = $participant->getId();
         $em->clear();
