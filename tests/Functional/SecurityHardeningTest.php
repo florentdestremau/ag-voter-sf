@@ -221,4 +221,18 @@ final class SecurityHardeningTest extends WebTestCase
         $this->assertStringContainsString('protocol_version_compatibility 8', $content);
         $this->assertStringContainsString('admin off', $content);
     }
+
+    // -------------------------------------------------------------------------
+    // Pas de secret par défaut dans .env (chargé en production si l'environnement ne le surcharge pas)
+    // -------------------------------------------------------------------------
+
+    public function testDotEnvShipsNoSecretDefaults(): void
+    {
+        $values = new \Symfony\Component\Dotenv\Dotenv()->parse((string) file_get_contents(\dirname(__DIR__, 2).'/.env'));
+
+        foreach (['ADMIN_PASSWORD_HASH', 'APP_SECRET', 'MERCURE_JWT_SECRET'] as $name) {
+            $this->assertArrayHasKey($name, $values, $name.' doit rester documenté dans .env');
+            $this->assertSame('', $values[$name], $name." ne doit pas avoir de valeur par défaut dans .env (production : variable d'environnement)");
+        }
+    }
 }

@@ -33,6 +33,7 @@ Mercure is compiled into FrankenPHP — no separate container needed.
 **Caddyfile** (`frankenphp/Caddyfile`):
 ```caddyfile
 mercure {
+    protocol_version_compatibility 8   # required by recent FrankenPHP/Mercure for publisher_jwt/subscriber_jwt
     publisher_jwt {env.MERCURE_JWT_SECRET} HS256
     subscriber_jwt {env.MERCURE_JWT_SECRET} HS256
     anonymous
@@ -56,7 +57,7 @@ mercure {
 ### Dev (separate container)
 - `compose.yaml`: `dunglas/mercure` image on port 3001
 - CORS origins: `http://127.0.0.1:8000 https://127.0.0.1:8001 http://localhost:8000 https://localhost:8001`
-- JWT keys must match `MERCURE_JWT_SECRET` in `.env` (default: `!ChangeThisMercureHubJWTSecretKey!`)
+- JWT keys must match `MERCURE_JWT_SECRET` in `.env.dev` (dev default: `!ChangeThisMercureHubJWTSecretKey!`). `.env` has no secret defaults: production must set `ADMIN_PASSWORD_HASH`, `APP_SECRET`, `MERCURE_JWT_SECRET` in Once.
 - `.env.local` overrides: `MERCURE_URL=http://localhost:3001/.well-known/mercure`
 
 ### Common Pitfalls

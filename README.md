@@ -26,12 +26,14 @@ php bin/console doctrine:fixtures:load --no-interaction  # données de démo
 symfony serve
 ```
 
-L'interface admin est accessible sur `/admin` (identifiants : `admin` / `admin123`).
+L'interface admin est accessible sur `/admin`. En développement, les identifiants sont `admin` / `admin123` (définis dans `.env.dev`).
+
+En production, aucune valeur par défaut n'est fournie : définir `ADMIN_PASSWORD_HASH` (généré avec `php bin/console security:hash-password`), `APP_SECRET` et `MERCURE_JWT_SECRET` (32 caractères minimum) dans l'environnement. Sans `ADMIN_PASSWORD_HASH`, la connexion admin est impossible.
 
 ## Utilisation
 
 1. **Admin** — créer une session sur `/admin`, copier le lien de session `/s/{token}` à partager
-2. **Participants** — rejoindre via le lien, saisir son nom, voter sur les questions actives
+2. **Participants** — l'admin crée la liste des invités (un nom par ligne) ; chacun ouvre le lien, choisit son nom (verrouillé pour les autres) et vote sur les questions actives
 3. **Admin** — activer/fermer les questions, suivre les votes en direct, récupérer le lien personnel d'un participant en cliquant sur son nom
 
 ## Lancer les tests
