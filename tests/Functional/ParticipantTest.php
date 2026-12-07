@@ -426,6 +426,8 @@ final class ParticipantTest extends WebTestCase
             $this->assertMatchesRegularExpression('/<template data-results-reveal-target="result" data-question-id="\d+" data-total="3">/', $html);
             $this->assertMatchesRegularExpression('/bi-trophy-fill"><\/i>\s*<span>Jacky<\/span>/', $html);
             $this->assertStringContainsString('en tête avec 2 voix sur 3', $html);
+            // L'écran reste affiché jusqu'à ce que le répondant appuie sur « OK ».
+            $this->assertMatchesRegularExpression('/<button type="button"[^>]*data-results-reveal-close[^>]*>OK<\/button>/', $html);
         }
     }
 
