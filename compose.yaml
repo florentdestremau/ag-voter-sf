@@ -2,14 +2,15 @@
 services:
 ###> symfony/mercure-bundle ###
   mercure:
-    image: dunglas/mercure
+    # 1.x n'a plus de dev.Caddyfile et exige un claim iss dans les JWT : rester en 0.x en local.
+    image: dunglas/mercure:v0.23
     restart: unless-stopped
     environment:
       SERVER_NAME: ':80'
       MERCURE_PUBLISHER_JWT_KEY: '!ChangeThisMercureHubJWTSecretKey!'
       MERCURE_SUBSCRIBER_JWT_KEY: '!ChangeThisMercureHubJWTSecretKey!'
       MERCURE_EXTRA_DIRECTIVES: |
-        cors_origins http://127.0.0.1:8000 https://127.0.0.1:8001 http://localhost:8000 https://localhost:8001
+        cors_origins http://127.0.0.1:8000 https://127.0.0.1:8000 https://127.0.0.1:8001 http://localhost:8000 https://localhost:8000 https://localhost:8001
         anonymous
     command: /usr/bin/caddy run --config /etc/caddy/dev.Caddyfile
     healthcheck:
