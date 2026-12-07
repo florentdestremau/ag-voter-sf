@@ -358,6 +358,102 @@ final class ParticipantTest extends WebTestCase
         $this->assertSelectorTextContains('body', 'Résultats');
     }
 
+    /**
+     * Ferme une question avec les votes donnés (texte du choix, commentaire libre) et renvoie le token d'un votant confirmé.
+     *
+     * @param list<array{0: string, 1: ?string}> $ballots
+     */
+    private function closedQuestionWithVotes(KernelBrowser $kernelBrowser, array $ballots): string
+    {
+        $em = $this->em();
+        $session = new Session();
+        $session->setName('Session révélation');
+        $session->setStatus(Session::STATUS_ACTIVE);
+
+        $em->persist($session);
+
+        $question = new Question();
+        $question->setSession($session);
+        $question->setText('Election du président');
+        $question->setStatus(Question::STATUS_CLOSED);
+
+        $choices = [];
+        foreach (['Jacky', 'Autre'] as $i => $label) {
+            $choices[$label] = new Choice()->setText($label)->setOrderIndex($i)->setAllowFreeText('Autre' === $label);
+            $question->addChoice($choices[$label]);
+        }
+
+        $em->persist($question);
+
+        $token = '';
+        foreach ($ballots as $i => [$label, $freeText]) {
+            $participant = new Participant();
+            $participant->setName('Votant '.$i);
+            $participant->setSession($session);
+
+            $em->persist($participant);
+
+            $vote = new Vote();
+            $vote->setParticipant($participant);
+            $vote->setQuestion($question);
+            $vote->setChoice($choices[$label]);
+            $vote->setFreeText($freeText);
+
+            $em->persist($vote);
+            $token = $participant->getToken();
+        }
+
+        $em->flush();
+        $em->clear();
+        $this->confirm($kernelBrowser, $token);
+
+        return $token;
+    }
+
+    public function testClosedQuestionCarriesAResultsRevealWithTheLeader(): void
+    {
+        $kernelBrowser = self::createClient();
+        $token = $this->closedQuestionWithVotes($kernelBrowser, [['Jacky', null], ['Jacky', null], ['Autre', 'Marie']]);
+
+        // Page complète et cadre rechargé par Mercure : les deux portent la révélation.
+        foreach (['/p/'.$token, '/p/'.$token.'/status'] as $uri) {
+            $kernelBrowser->request(Request::METHOD_GET, $uri);
+            $this->assertResponseIsSuccessful();
+            $html = (string) $kernelBrowser->getResponse()->getContent();
+
+            $this->assertStringContainsString('data-controller="results-reveal"', $html);
+            $this->assertStringContainsString('data-results-reveal-storage-key-value="ag-voter:closed-seen:'.$token.'"', $html);
+            $this->assertMatchesRegularExpression('/<template data-results-reveal-target="result" data-question-id="\d+" data-total="3">/', $html);
+            $this->assertMatchesRegularExpression('/bi-trophy-fill"><\/i>\s*<span>Jacky<\/span>/', $html);
+            $this->assertStringContainsString('en tête avec 2 voix sur 3', $html);
+        }
+    }
+
+    public function testResultsRevealShowsATie(): void
+    {
+        $kernelBrowser = self::createClient();
+        $token = $this->closedQuestionWithVotes($kernelBrowser, [['Jacky', null], ['Autre', 'Marie']]);
+
+        $kernelBrowser->request(Request::METHOD_GET, '/p/'.$token.'/status');
+        $html = (string) $kernelBrowser->getResponse()->getContent();
+        $this->assertStringContainsString('<span>Égalité</span>', $html);
+        $this->assertStringContainsString('Jacky · Autre', $html);
+    }
+
+    public function testFreeTextsAppearUnderTheirChoiceOnFirstPageLoad(): void
+    {
+        $kernelBrowser = self::createClient();
+        $token = $this->closedQuestionWithVotes($kernelBrowser, [['Jacky', null], ['Autre', 'Marie']]);
+
+        // La page complète (pas seulement le cadre rechargé) range les commentaires sous le bon choix.
+        $crawler = $kernelBrowser->request(Request::METHOD_GET, '/p/'.$token);
+        $rows = $crawler->filter('.card-body .mb-2.mt-1');
+        $this->assertCount(2, $rows);
+        $this->assertStringNotContainsString('Marie', $rows->eq(0)->text());
+        $this->assertStringContainsString('Autre', $rows->eq(1)->text());
+        $this->assertStringContainsString('Marie', $rows->eq(1)->text());
+    }
+
     // -------------------------------------------------------------------------
     // Vote
     // -------------------------------------------------------------------------

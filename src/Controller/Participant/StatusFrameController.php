@@ -5,7 +5,7 @@ namespace App\Controller\Participant;
 use App\Entity\Participant;
 use App\Entity\Question;
 use App\Repository\ParticipantRepository;
-use App\Repository\VoteRepository;
+use App\Service\ClosedQuestionResults;
 use App\Service\ParticipantAccess;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -14,7 +14,7 @@ use Symfony\Component\Routing\Attribute\Route;
 
 class StatusFrameController extends AbstractController
 {
-    public function __construct(private readonly ParticipantRepository $participantRepository, private readonly VoteRepository $voteRepository, private readonly ParticipantAccess $participantAccess)
+    public function __construct(private readonly ParticipantRepository $participantRepository, private readonly ParticipantAccess $participantAccess, private readonly ClosedQuestionResults $closedQuestionResults)
     {
     }
 
@@ -40,37 +40,12 @@ class StatusFrameController extends AbstractController
         $activeQuestion = $session->getActiveQuestion();
         $alreadyVoted = $activeQuestion instanceof Question && $participant->hasVotedOn($activeQuestion);
 
-        // Build results for closed questions
-        $closedResults = [];
-        foreach ($session->getQuestions() as $question) {
-            if ($question->isClosed()) {
-                $rawResults = $this->voteRepository->getResultsForQuestion($question);
-                $totalVotes = array_sum(array_column($rawResults, 'count'));
-                $byChoice = [];
-                foreach ($rawResults as $row) {
-                    $byChoice[(int) $row['choice_id']] = (int) $row['count'];
-                }
-
-                $freeTexts = [];
-                foreach ($this->voteRepository->getFreeTextsForQuestion($question) as $row) {
-                    $freeTexts[(int) $row['choice_id']][] = $row['free_text'];
-                }
-
-                $closedResults[(int) $question->getId()] = [
-                    'question' => $question,
-                    'byChoice' => $byChoice,
-                    'freeTexts' => $freeTexts,
-                    'total' => $totalVotes,
-                ];
-            }
-        }
-
         return $this->render('participant/_status_frame.html.twig', [
             'participant' => $participant,
             'session' => $session,
             'activeQuestion' => $activeQuestion,
             'alreadyVoted' => $alreadyVoted,
-            'closedResults' => $closedResults,
+            'closedResults' => $this->closedQuestionResults->forSession($session),
         ]);
     }
 }

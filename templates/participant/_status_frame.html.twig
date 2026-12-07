@@ -1,4 +1,6 @@
 <turbo-frame id="vote-status">
+<div data-controller="results-reveal"
+     data-results-reveal-storage-key-value="ag-voter:closed-seen:{{ participant.token }}">
     {% if session.isClosed %}
         <div class="card text-center py-5">
             <div class="card-body">
@@ -116,4 +118,53 @@
             </div>
         {% endfor %}
     {% endif %}
+    {# Révélation animée du résultat d'une question qui vient de fermer (voir results_reveal_controller.js) #}
+    {% for questionId, result in closedResults %}
+        <template data-results-reveal-target="result" data-question-id="{{ questionId }}" data-total="{{ result.total }}">
+            <div class="results-reveal" role="dialog" aria-modal="true" aria-label="Résultat : {{ result.question.text }}" data-testid="results-reveal">
+                <div class="results-reveal__card">
+                    <div class="results-reveal__eyebrow"><i class="bi bi-stars"></i> Résultat du vote</div>
+                    <h2 class="results-reveal__question">{{ result.question.text }}</h2>
+
+                    {% if result.leaders|length == 1 %}
+                        {% for choice in result.question.choices|filter(c => c.id in result.leaders) %}
+                            <div class="results-reveal__winner">
+                                <i class="bi bi-trophy-fill"></i>
+                                <span>{{ choice.text }}</span>
+                            </div>
+                            <div class="results-reveal__subtitle">en tête avec {{ result.byChoice[choice.id] }} voix sur {{ result.total }}</div>
+                        {% endfor %}
+                    {% elseif result.leaders|length > 1 %}
+                        <div class="results-reveal__winner results-reveal__winner--tie">
+                            <i class="bi bi-distribute-horizontal"></i>
+                            <span>Égalité</span>
+                        </div>
+                        <div class="results-reveal__subtitle">
+                            {{ result.question.choices|filter(c => c.id in result.leaders)|map(c => c.text)|join(' · ') }}
+                        </div>
+                    {% else %}
+                        <div class="results-reveal__winner results-reveal__winner--none"><span>Aucun vote</span></div>
+                    {% endif %}
+
+                    <div class="results-reveal__bars">
+                        {% for choice in result.question.choices %}
+                            {% set count = result.byChoice[choice.id] ?? 0 %}
+                            {% set pct = result.total > 0 ? (count / result.total * 100)|round : 0 %}
+                            <div class="results-reveal__row {% if choice.id in result.leaders %}is-leader{% endif %}">
+                                <div class="results-reveal__label">
+                                    <span>{{ choice.text }}</span>
+                                    <span>{{ count }} <small>({{ pct }} %)</small></span>
+                                </div>
+                                <div class="results-reveal__track"><div class="results-reveal__fill" data-pct="{{ pct }}"></div></div>
+                            </div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="results-reveal__hint">Touchez pour fermer</div>
+                    <div class="results-reveal__timer"></div>
+                </div>
+            </div>
+        </template>
+    {% endfor %}
+</div>
 </turbo-frame>
