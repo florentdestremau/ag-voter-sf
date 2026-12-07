@@ -462,6 +462,27 @@ final class AdminSessionTest extends WebTestCase
         $this->assertSelectorExists(\sprintf('#question-%s form[action$="/move/down"]', $idC));
     }
 
+    public function testQuestionActionsStayInTheQuestionsFrame(): void
+    {
+        $kernelBrowser = $this->getAdminClient();
+        [$session, [$a]] = $this->createSessionWithQuestions(Session::STATUS_ACTIVE, ['A', 'B']);
+
+        $crawler = $kernelBrowser->request(Request::METHOD_GET, '/admin/sessions/'.$session->getId());
+        $frame = $crawler->filter('turbo-frame#questions-frame');
+        $this->assertCount(1, $frame);
+
+        // Monter, descendre, désactiver, activer, supprimer : la réponse ne remplace que la liste (pas de retour en haut).
+        $card = $frame->filter('#question-'.$a->getId());
+        foreach (['/move/down', '/toggle', '/activate', '/delete'] as $action) {
+            $form = $card->filter(\sprintf('form[action$="%s"]', $action));
+            $this->assertCount(1, $form, $action);
+            $this->assertNull($form->attr('data-turbo-frame'), $action);
+        }
+
+        // La modification ouvre une autre page : elle sort du cadre.
+        $this->assertSame('_top', $card->filter('a[href$="/edit"]')->attr('data-turbo-frame'));
+    }
+
     public function testCannotMoveQuestionInClosedSession(): void
     {
         $kernelBrowser = $this->getAdminClient();

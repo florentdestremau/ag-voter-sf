@@ -102,6 +102,8 @@
             {% endif %}
         </div>
 
+        {# Les actions sur les questions ne rechargent que cette liste : pas de retour en haut de page. #}
+        <turbo-frame id="questions-frame">
         {% if session.questions is empty %}
             <div class="alert alert-info">
                 <i class="bi bi-info-circle"></i> Aucune question. Ajoutez des questions avant d'ouvrir la session.
@@ -142,7 +144,7 @@
                                 {% endif %}
                             {% endif %}
                             {% if question.isPending and not session.isClosed %}
-                                <a href="{{ path('admin_question_edit', {sessionId: session.id, id: question.id}) }}" class="btn btn-sm btn-outline-secondary">
+                                <a href="{{ path('admin_question_edit', {sessionId: session.id, id: question.id}) }}" class="btn btn-sm btn-outline-secondary" data-turbo-frame="_top">
                                     <i class="bi bi-pencil"></i>
                                 </a>
                                 <form method="post" action="{{ path('admin_question_toggle', {sessionId: session.id, id: question.id}) }}">
@@ -242,6 +244,7 @@
                 </div>
             {% endfor %}
         {% endif %}
+        </turbo-frame>
     </div>
 </div>
 {% endblock %}
