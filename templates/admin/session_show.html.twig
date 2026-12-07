@@ -108,11 +108,13 @@
             </div>
         {% else %}
             {% for question in session.questions %}
-                <div class="card mb-3 {% if question.isActive %}border-success{% elseif question.isClosed %}border-secondary{% endif %}">
+                <div id="question-{{ question.id }}" class="card mb-3 {% if question.isActive %}border-success{% elseif question.isClosed %}border-secondary{% elseif question.disabled %}bg-body-tertiary text-muted{% endif %}">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <div class="d-flex align-items-center gap-2">
                             <span class="fw-bold text-muted">#{{ loop.index }}</span>
-                            {% if question.isPending %}
+                            {% if question.isPending and question.disabled %}
+                                <span class="badge bg-light text-muted border">Désactivée</span>
+                            {% elseif question.isPending %}
                                 <span class="badge bg-secondary">En attente</span>
                             {% elseif question.isActive %}
                                 <span class="badge bg-success">Active</span>
@@ -121,11 +123,41 @@
                             {% endif %}
                         </div>
                         <div class="d-flex gap-1">
+                            {% if not session.isClosed %}
+                                {% if not loop.first %}
+                                    <form method="post" action="{{ path('admin_question_move', {sessionId: session.id, id: question.id, direction: 'up'}) }}">
+<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Monter">
+                                            <i class="bi bi-chevron-up"></i>
+                                        </button>
+                                    </form>
+                                {% endif %}
+                                {% if not loop.last %}
+                                    <form method="post" action="{{ path('admin_question_move', {sessionId: session.id, id: question.id, direction: 'down'}) }}">
+<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Descendre">
+                                            <i class="bi bi-chevron-down"></i>
+                                        </button>
+                                    </form>
+                                {% endif %}
+                            {% endif %}
                             {% if question.isPending and not session.isClosed %}
                                 <a href="{{ path('admin_question_edit', {sessionId: session.id, id: question.id}) }}" class="btn btn-sm btn-outline-secondary">
                                     <i class="bi bi-pencil"></i>
                                 </a>
-                                {% if session.isActive %}
+                                <form method="post" action="{{ path('admin_question_toggle', {sessionId: session.id, id: question.id}) }}">
+<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+                                    {% if question.disabled %}
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Réactiver">
+                                            <i class="bi bi-eye"></i> Réactiver
+                                        </button>
+                                    {% else %}
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Désactiver">
+                                            <i class="bi bi-eye-slash"></i>
+                                        </button>
+                                    {% endif %}
+                                </form>
+                                {% if session.isActive and not question.disabled %}
                                     <form method="post" action="{{ path('admin_question_activate', {sessionId: session.id, id: question.id}) }}">
 <input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
                                         <button type="submit" class="btn btn-sm btn-success">

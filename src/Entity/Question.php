@@ -34,6 +34,10 @@ class Question
     #[ORM\Column]
     private int $orderIndex = 0;
 
+    /** Question écartée par l'admin : conservée, mais ne peut pas être activée tant qu'elle n'est pas réactivée. */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $disabled = false;
+
     /** @var Collection<int, Choice> */
     #[ORM\OneToMany(targetEntity: Choice::class, mappedBy: 'question', cascade: ['persist', 'remove'])]
     #[ORM\OrderBy(['orderIndex' => 'ASC'])]
@@ -86,6 +90,18 @@ class Question
     public function setOrderIndex(int $orderIndex): static
     {
         $this->orderIndex = $orderIndex;
+
+        return $this;
+    }
+
+    public function isDisabled(): bool
+    {
+        return $this->disabled;
+    }
+
+    public function setDisabled(bool $disabled): static
+    {
+        $this->disabled = $disabled;
 
         return $this;
     }

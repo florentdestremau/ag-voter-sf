@@ -17,7 +17,7 @@ class QuestionActivateController extends AbstractController
     public function __invoke(int $sessionId, Question $question, EntityManagerInterface $entityManager, SessionRepository $sessionRepository): Response
     {
         $session = $sessionRepository->find($sessionId);
-        if (!$session || $question->getSession() !== $session || !$session->isActive()) {
+        if (!$session || $question->getSession() !== $session || !$session->isActive() || $question->isDisabled()) {
             return $this->redirectToRoute('admin_session_show', ['id' => $sessionId]);
         }
 

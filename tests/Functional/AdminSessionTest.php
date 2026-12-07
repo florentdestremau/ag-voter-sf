@@ -336,6 +336,162 @@ final class AdminSessionTest extends WebTestCase
         $this->assertSame(Question::STATUS_PENDING, $fresh->getStatus());
     }
 
+    /**
+     * @param list<string> $texts
+     *
+     * @return array{Session, list<Question>}
+     */
+    private function createSessionWithQuestions(string $status, array $texts): array
+    {
+        $em = $this->em();
+        $session = new Session();
+        $session->setName('Session ordre');
+        $session->setStatus($status);
+
+        $em->persist($session);
+
+        $questions = [];
+        foreach ($texts as $i => $text) {
+            $question = new Question();
+            $question->setSession($session);
+            $question->setText($text);
+            $question->setOrderIndex($i);
+            $question->addChoice(new Choice()->setText('Oui')->setOrderIndex(0));
+            $em->persist($question);
+            $questions[] = $question;
+        }
+
+        $em->flush();
+        // Comme en production, chaque requête relira la session et ses questions depuis la base.
+        $em->clear();
+
+        return [$session, $questions];
+    }
+
+    /**
+     * Relit l'ordre en base : deux appels successifs peuvent donner des résultats différents.
+     *
+     * @return list<string>
+     *
+     * @phpstan-impure
+     */
+    private function questionTextsInOrder(int $sessionId): array
+    {
+        $em = $this->em();
+        $em->clear();
+
+        $questions = $em->getRepository(Question::class)->findBy(['session' => $sessionId], ['orderIndex' => 'ASC']);
+
+        return array_map(static fn (Question $q): string => $q->getText(), $questions);
+    }
+
+    public function testDisableAndReenablePendingQuestion(): void
+    {
+        $kernelBrowser = $this->getAdminClient();
+        [$session, [$question]] = $this->createSessionWithQuestions(Session::STATUS_ACTIVE, ['Q1']);
+        $sid = (int) $session->getId();
+        $qid = (int) $question->getId();
+
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/toggle', $sid, $qid), ['_csrf_token' => self::CSRF]);
+        $this->assertResponseRedirects('/admin/sessions/'.$sid);
+
+        $this->em()->clear();
+        $fresh = $this->em()->find(Question::class, $qid);
+        $this->assertInstanceOf(Question::class, $fresh);
+        $this->assertTrue($fresh->isDisabled());
+
+        // Une question désactivée ne peut pas être activée, et la page n'offre plus le bouton.
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/activate', $sid, $qid), ['_csrf_token' => self::CSRF]);
+        $this->em()->clear();
+        $fresh = $this->em()->find(Question::class, $qid);
+        $this->assertInstanceOf(Question::class, $fresh);
+        $this->assertSame(Question::STATUS_PENDING, $fresh->getStatus());
+
+        $kernelBrowser->request(Request::METHOD_GET, '/admin/sessions/'.$sid);
+        $this->assertSelectorTextContains('#question-'.$qid, 'Désactivée');
+        $this->assertSelectorNotExists(\sprintf('#question-%s form[action$="/activate"]', $qid));
+
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/toggle', $sid, $qid), ['_csrf_token' => self::CSRF]);
+        $this->em()->clear();
+        $fresh = $this->em()->find(Question::class, $qid);
+        $this->assertInstanceOf(Question::class, $fresh);
+        $this->assertFalse($fresh->isDisabled());
+    }
+
+    public function testCannotDisableClosedQuestion(): void
+    {
+        $kernelBrowser = $this->getAdminClient();
+        [$session, [$question]] = $this->createSessionWithQuestions(Session::STATUS_ACTIVE, ['Q1']);
+        $question = $this->em()->find(Question::class, $question->getId());
+        $this->assertInstanceOf(Question::class, $question);
+        $question->setStatus(Question::STATUS_CLOSED);
+        $this->em()->flush();
+
+        $sid = (int) $session->getId();
+        $qid = (int) $question->getId();
+
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/toggle', $sid, $qid), ['_csrf_token' => self::CSRF]);
+
+        $this->em()->clear();
+        $fresh = $this->em()->find(Question::class, $qid);
+        $this->assertInstanceOf(Question::class, $fresh);
+        $this->assertFalse($fresh->isDisabled());
+    }
+
+    public function testMoveQuestionUpAndDown(): void
+    {
+        $kernelBrowser = $this->getAdminClient();
+        [$session, [$a, , $c]] = $this->createSessionWithQuestions(Session::STATUS_PENDING, ['A', 'B', 'C']);
+        $sid = (int) $session->getId();
+        $idA = (int) $a->getId();
+        $idC = (int) $c->getId();
+
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/move/up', $sid, $idC), ['_csrf_token' => self::CSRF]);
+        $this->assertResponseRedirects('/admin/sessions/'.$sid.'#question-'.$idC);
+        $this->assertSame(['A', 'C', 'B'], $this->questionTextsInOrder($sid));
+
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/move/down', $sid, $idA), ['_csrf_token' => self::CSRF]);
+        $this->assertSame(['C', 'A', 'B'], $this->questionTextsInOrder($sid));
+
+        // Aux bords, rien ne bouge.
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/move/up', $sid, $idC), ['_csrf_token' => self::CSRF]);
+        $this->assertSame(['C', 'A', 'B'], $this->questionTextsInOrder($sid));
+
+        $kernelBrowser->request(Request::METHOD_GET, '/admin/sessions/'.$sid);
+        $this->assertSelectorNotExists(\sprintf('#question-%s form[action$="/move/up"]', $idC));
+        $this->assertSelectorExists(\sprintf('#question-%s form[action$="/move/down"]', $idC));
+    }
+
+    public function testCannotMoveQuestionInClosedSession(): void
+    {
+        $kernelBrowser = $this->getAdminClient();
+        [$session, [, $b]] = $this->createSessionWithQuestions(Session::STATUS_CLOSED, ['A', 'B']);
+        $sid = (int) $session->getId();
+        $idB = (int) $b->getId();
+
+        $kernelBrowser->request(Request::METHOD_POST, \sprintf('/admin/sessions/%s/questions/%s/move/up', $sid, $idB), ['_csrf_token' => self::CSRF]);
+        $this->assertSame(['A', 'B'], $this->questionTextsInOrder($sid));
+    }
+
+    public function testNewQuestionGoesAfterLastOneEvenWithGaps(): void
+    {
+        $kernelBrowser = $this->getAdminClient();
+        [$session, [$a]] = $this->createSessionWithQuestions(Session::STATUS_PENDING, ['A', 'B', 'C']);
+        $sid = (int) $session->getId();
+        // Supprimer « A » laisse B (1) et C (2) : compter les questions donnerait 2, comme C.
+        $em = $this->em();
+        $managedA = $em->find(Question::class, $a->getId());
+        $this->assertInstanceOf(Question::class, $managedA);
+        $em->remove($managedA);
+        $em->flush();
+        $this->em()->clear();
+
+        $kernelBrowser->request(Request::METHOD_GET, \sprintf('/admin/sessions/%s/questions/new', $sid));
+        $kernelBrowser->submitForm('Enregistrer', ['question[text]' => 'D']);
+
+        $this->assertSame(['B', 'C', 'D'], $this->questionTextsInOrder($sid));
+    }
+
     public function testParticipantsFrameEndpoint(): void
     {
         $kernelBrowser = $this->getAdminClient();

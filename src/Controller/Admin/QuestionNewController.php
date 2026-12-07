@@ -25,7 +25,13 @@ class QuestionNewController extends AbstractController
 
         $question = new Question();
         $question->setSession($session);
-        $question->setOrderIndex($session->getQuestions()->count());
+        // À la suite de la dernière question (le nombre de questions ne suffit pas : une suppression laisse un trou).
+        $lastIndex = -1;
+        foreach ($session->getQuestions() as $existing) {
+            $lastIndex = max($lastIndex, $existing->getOrderIndex());
+        }
+
+        $question->setOrderIndex($lastIndex + 1);
 
         // Pré-remplir avec Pour/Contre/Abstention
         foreach (['Pour', 'Contre', 'Abstention'] as $i => $label) {
