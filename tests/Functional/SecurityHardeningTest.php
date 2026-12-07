@@ -7,6 +7,7 @@ use App\Entity\Session;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\BrowserKit\Cookie;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Security\Core\User\UserProviderInterface;
 
@@ -110,6 +111,52 @@ final class SecurityHardeningTest extends WebTestCase
         $forms->each(function ($form): void {
             $this->assertCount(1, $form->filter('input[name="_csrf_token"]'), 'Un formulaire admin sans jeton CSRF : '.$form->attr('action'));
         });
+    }
+
+    /**
+     * Dès qu'un formulaire Symfony (édition de question…) a été validé par double-submit, Symfony l'exige pour
+     * toute la session : chaque champ CSRF doit donc charger le contrôleur JS qui génère le jeton et son cookie.
+     */
+    public function testEveryCsrfFieldLoadsTheDoubleSubmitController(): void
+    {
+        $fixture = $this->createSession();
+
+        $crawler = $this->client->request(Request::METHOD_GET, '/login');
+        $this->assertCount(1, $crawler->filter('input[name="_csrf_token"][data-controller="csrf-protection"]'), 'Formulaire de connexion');
+
+        $this->loginAsAdmin();
+        $crawler = $this->client->request(Request::METHOD_GET, '/admin/sessions/'.$fixture['id']);
+        $this->assertResponseIsSuccessful();
+
+        $fields = $crawler->filter('input[name="_csrf_token"]');
+        $this->assertGreaterThan(0, $fields->count());
+        $fields->each(function ($field): void {
+            $this->assertSame('csrf-protection', $field->attr('data-controller'), 'Champ CSRF sans double-submit : '.$field->closest('form')?->attr('action'));
+        });
+    }
+
+    public function testAdminActionStillAcceptedAfterADoubleSubmittedForm(): void
+    {
+        $fixture = $this->createSession();
+        $this->loginAsAdmin();
+        $headers = ['HTTP_ORIGIN' => 'http://localhost', 'HTTP_SEC_FETCH_SITE' => 'same-origin'];
+
+        // Ce que fait le contrôleur JS : un jeton aléatoire, dans le champ et dans un cookie nommé d'après lui.
+        $doubleSubmit = function (string $uri, array $parameters, string $field) use ($headers): void {
+            $token = bin2hex(random_bytes(16));
+            $this->client->getCookieJar()->set(new Cookie('csrf-token_'.$token, 'csrf-token'));
+            $this->client->request(Request::METHOD_POST, $uri, [...$parameters, $field => $token], [], $headers);
+        };
+
+        $doubleSubmit(\sprintf('/admin/sessions/%d/add-participant', $fixture['id']), ['names' => 'Bob'], '_csrf_token');
+        $this->assertResponseRedirects();
+
+        $doubleSubmit(\sprintf('/admin/sessions/%d/open', $fixture['id']), [], '_csrf_token');
+        $this->assertResponseRedirects();
+
+        // Sans double-submit, la même session refuse désormais l'action : c'était le bug vu en production.
+        $this->client->request(Request::METHOD_POST, \sprintf('/admin/sessions/%d/close', $fixture['id']), ['_csrf_token' => 'csrf-token'], [], $headers);
+        $this->assertResponseStatusCodeSame(403);
     }
 
     // -------------------------------------------------------------------------

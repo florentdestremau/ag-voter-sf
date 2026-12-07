@@ -19,7 +19,7 @@
                         <i class="bi bi-speedometer2"></i> Admin
                     </a>
                     <form method="post" action="{{ path('logout') }}" class="m-0">
-                        <input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}">
+                        <input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('logout') }}">
                         <button type="submit" class="btn btn-sm btn-outline-light">
                             <i class="bi bi-box-arrow-right"></i> Déconnexion
                         </button>

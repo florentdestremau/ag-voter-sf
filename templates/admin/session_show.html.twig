@@ -45,7 +45,7 @@
             <div class="card-body d-grid gap-2">
                 {% if session.isPending %}
                     <form method="post" action="{{ path('admin_session_open', {id: session.id}) }}">
-<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+<input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('submit') }}">
                         <button type="submit" class="btn btn-success w-100">
                             <i class="bi bi-play-fill"></i> Ouvrir la session
                         </button>
@@ -53,7 +53,7 @@
                 {% elseif session.isActive %}
                     <form method="post" action="{{ path('admin_session_close', {id: session.id}) }}"
                           onsubmit="return confirm('Fermer la session ? Cela fermera aussi la question active.')">
-<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+<input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('submit') }}">
                         <button type="submit" class="btn btn-danger w-100">
                             <i class="bi bi-stop-fill"></i> Fermer la session
                         </button>
@@ -79,7 +79,7 @@
             {% if not session.isClosed %}
             <div class="card-footer p-2">
                 <form method="post" action="{{ path('admin_add_participant', {id: session.id}) }}">
-<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+<input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('submit') }}">
                     <textarea name="names" class="form-control form-control-sm mb-2" rows="3" required
                               placeholder="Un nom par ligne (vous pouvez coller toute la liste)"></textarea>
                     <button type="submit" class="btn btn-sm btn-outline-primary w-100">
@@ -126,7 +126,7 @@
                             {% if not session.isClosed %}
                                 {% if not loop.first %}
                                     <form method="post" action="{{ path('admin_question_move', {sessionId: session.id, id: question.id, direction: 'up'}) }}">
-<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+<input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('submit') }}">
                                         <button type="submit" class="btn btn-sm btn-outline-secondary" title="Monter">
                                             <i class="bi bi-chevron-up"></i>
                                         </button>
@@ -134,7 +134,7 @@
                                 {% endif %}
                                 {% if not loop.last %}
                                     <form method="post" action="{{ path('admin_question_move', {sessionId: session.id, id: question.id, direction: 'down'}) }}">
-<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+<input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('submit') }}">
                                         <button type="submit" class="btn btn-sm btn-outline-secondary" title="Descendre">
                                             <i class="bi bi-chevron-down"></i>
                                         </button>
@@ -146,7 +146,7 @@
                                     <i class="bi bi-pencil"></i>
                                 </a>
                                 <form method="post" action="{{ path('admin_question_toggle', {sessionId: session.id, id: question.id}) }}">
-<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+<input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('submit') }}">
                                     {% if question.disabled %}
                                         <button type="submit" class="btn btn-sm btn-outline-secondary" title="Réactiver">
                                             <i class="bi bi-eye"></i> Réactiver
@@ -159,7 +159,7 @@
                                 </form>
                                 {% if session.isActive and not question.disabled %}
                                     <form method="post" action="{{ path('admin_question_activate', {sessionId: session.id, id: question.id}) }}">
-<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+<input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('submit') }}">
                                         <button type="submit" class="btn btn-sm btn-success">
                                             <i class="bi bi-play"></i> Activer
                                         </button>
@@ -167,14 +167,14 @@
                                 {% endif %}
                                 <form method="post" action="{{ path('admin_question_delete', {sessionId: session.id, id: question.id}) }}"
                                       onsubmit="return confirm('Supprimer cette question ?')">
-<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+<input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('submit') }}">
                                     <button type="submit" class="btn btn-sm btn-outline-danger">
                                         <i class="bi bi-trash"></i>
                                     </button>
                                 </form>
                             {% elseif question.isActive %}
                                 <form method="post" action="{{ path('admin_question_close', {sessionId: session.id, id: question.id}) }}">
-<input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+<input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('submit') }}">
                                     <button type="submit" class="btn btn-sm btn-warning">
                                         <i class="bi bi-stop"></i> Fermer & résultats
                                     </button>
